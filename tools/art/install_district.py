@@ -176,14 +176,16 @@ ROOMS = {
         ("mic_stand", 610, 730, 72),
         ("gig_posters", 108, 470, 120),
     ]),
-    # district 21: the places of the beach items its placeholders borrow (the tasks go in the order of the beach)
+    # district 21: the places fitted to the producer's sunset terrace (a wooden floor from y 665; the top bar covers y < 235
+    # and the task card y > 835): the lantern palm and the bar on the left, the guitar chair and the cajon in the middle,
+    # the hammock in front on the right, the speaker post by the right pillar
     "sunset_bossa": ("3x2", [
-        ("sunset_cajon", 478, 772, 118),
-        ("veranda_guitar", 384, 700, 88),
-        ("tide_speaker", 668, 694, 86),
-        ("sunset_bar", 250, 688, 210),
-        ("dune_hammock", 596, 800, 200),
-        ("lantern_palm", 76, 694, 150),
+        ("sunset_cajon", 470, 762, 105),
+        ("veranda_guitar", 368, 742, 105),
+        ("tide_speaker", 668, 690, 80),
+        ("sunset_bar", 215, 700, 200),
+        ("dune_hammock", 590, 768, 170),
+        ("lantern_palm", 72, 705, 135),
     ]),
     # district 22: the places of the carnival items its placeholders borrow (the tasks go in the order of the carnival)
     "night_carnival": ("3x2", [
