@@ -649,30 +649,5 @@
   "ui/icons/stick.png",
   "ui/icons/swap.png",
   "ui/icons/team.png"
- ],
- "sources": {
-  "districts/night_carnival/bg.jpg": "placeholder: night version of carnival",
-  "districts/night_carnival/bg_concert.jpg": "placeholder: night version of carnival",
-  "districts/night_carnival/feather_dancer.png": "placeholder: night version of carnival",
-  "districts/night_carnival/feather_dancer_ghost.png": "placeholder: night version of carnival",
-  "districts/night_carnival/horn_section.png": "placeholder: night version of carnival",
-  "districts/night_carnival/horn_section_ghost.png": "placeholder: night version of carnival",
-  "districts/night_carnival/level_bg.jpg": "placeholder: night version of carnival",
-  "districts/night_carnival/montuno_piano.png": "placeholder: night version of carnival",
-  "districts/night_carnival/montuno_piano_ghost.png": "placeholder: night version of carnival",
-  "districts/night_carnival/night_congas.png": "placeholder: night version of carnival",
-  "districts/night_carnival/night_congas_ghost.png": "placeholder: night version of carnival",
-  "districts/night_carnival/timbales.png": "placeholder: night version of carnival",
-  "districts/night_carnival/timbales_ghost.png": "placeholder: night version of carnival",
-  "districts/night_carnival/torches.png": "placeholder: night version of carnival",
-  "districts/night_carnival/torches_ghost.png": "placeholder: night version of carnival",
-  "map/deco_night_carnival_1.png": "placeholder: night version of carnival",
-  "map/deco_night_carnival_2.png": "placeholder: night version of carnival",
-  "map/deco_night_carnival_3.png": "placeholder: night version of carnival",
-  "map/deco_night_carnival_4.png": "placeholder: night version of carnival",
-  "map/deco_night_carnival_5.png": "placeholder: night version of carnival",
-  "map/deco_night_carnival_6.png": "placeholder: night version of carnival",
-  "mapbg/bg_night_carnival.png": "placeholder: night version of carnival",
-  "mapbg/gate_night_carnival.png": "placeholder: night version of carnival"
- }
+ ]
 }

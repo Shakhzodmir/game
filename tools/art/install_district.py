@@ -187,14 +187,14 @@ ROOMS = {
         ("dune_hammock", 590, 768, 170),
         ("lantern_palm", 72, 705, 135),
     ]),
-    # district 22: the places of the carnival items its placeholders borrow (the tasks go in the order of the carnival)
+    # district 22: a night carnival street; back row timbales, feather costume, torches, front row piano, congas, horns
     "night_carnival": ("3x2", [
-        ("timbales", 210, 800, 150),
-        ("torches", 520, 812, 128),
-        ("feather_dancer", 452, 716, 150),
-        ("montuno_piano", 272, 722, 200),
-        ("night_congas", 92, 716, 136),
-        ("horn_section", 628, 700, 82),
+        ("timbales", 115, 690, 130),
+        ("torches", 610, 685, 100),
+        ("feather_dancer", 360, 680, 125),
+        ("montuno_piano", 235, 752, 170),
+        ("night_congas", 478, 770, 120),
+        ("horn_section", 650, 778, 100),
     ]),
 }
 
