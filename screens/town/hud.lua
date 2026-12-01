@@ -18,6 +18,7 @@ local rewards = require("client.rewards")
 local levels = require("client.levels")
 local assets = require("client.assets")
 local analytics = require("client.services.analytics")
+local social = require("client.services.social")
 local kit = require("gui.kit")
 
 local M = {}
@@ -31,13 +32,38 @@ M.NAV_Y = 40
 M.LIVES_X, M.COINS_X, M.STARS_X, M.GEAR_X = 118, 334, 528, 662
 M.BIT_X, M.BIT_Y = 660, 398
 
-M.NAV = {
-	{ id = "shop", icon = "ui/icons/shop", label = "nav.shop" },
-	{ id = "band", icon = "ui/icons/team", label = "nav.band" },
-	{ id = "town", icon = "ui/icons/city", label = "nav.town", active = true },
-	{ id = "chart", icon = "ui/icons/chart", label = "nav.chart" },
-	{ id = "jukebox", icon = "ui/icons/jukebox", label = "nav.jukebox" },
-}
+-- The tabs of the bottom navigation, left to right. Band and Chart need the server behind client/services/social.lua:
+-- while none is connected (`online` false: the web build today) they are not shown at all, because their windows
+-- could only say "not connected", and the songbook has a tab of its own in their place. With a server the five tabs
+-- are as they always were (the songbook then keeps its small button under the day / concert toggle,
+-- Hud:build_notebook_button). A tab with soon = true is dimmed, wears the "Soon" badge and answers with a toast
+-- (Town:on_nav); none uses it now. Town:on_nav opens the window of any other tab by its id.
+function M.nav_items(online)
+	if online then
+		return {
+			{ id = "shop", icon = "ui/icons/shop", label = "nav.shop" },
+			{ id = "band", icon = "ui/icons/team", label = "nav.band" },
+			{ id = "town", icon = "ui/icons/city", label = "nav.town", active = true },
+			{ id = "chart", icon = "ui/icons/chart", label = "nav.chart" },
+			{ id = "jukebox", icon = "ui/icons/jukebox", label = "nav.jukebox" },
+		}
+	end
+	return {
+		{ id = "shop", icon = "ui/icons/shop", label = "nav.shop" },
+		{ id = "town", icon = "ui/icons/city", label = "nav.town", active = true },
+		{ id = "notebook", icon = "ui/icons/notebook", label = "nav.notebook" },
+		{ id = "jukebox", icon = "ui/icons/jukebox", label = "nav.jukebox" },
+	}
+end
+
+-- The plate of the navigation (Hud:build_nav) is 700 px wide; its tabs share 690 of them: 138 px each for five (the
+-- step the bar always had), 172 for four. A tab is 132 px wide whatever their number.
+M.NAV_SPAN, M.NAV_TAB_W = 690, 132
+
+-- x of tab i of n, from the centre of the plate
+function M.nav_x(i, n)
+	return (i - (n + 1) / 2) * math.floor(M.NAV_SPAN / n)
+end
 
 local Hud = {}
 Hud.__index = Hud
@@ -214,9 +240,14 @@ function Hud:build_ribbon(parent)
 	self.ribbon = rib
 	s:text(rib, i18n.name(p.name), 0, 26, { font = "button", size = paged and 30 or 34, color = "white",
 		shadow = "#6C32CF", max_width = rw - 44 })
-	s:text(rib, i18n.t("town.layers", { done = p.done, total = p.total }), 0, -4, {
-		font = "small", size = 21, color = "#F1E6FF", max_width = rw - 64,
-	})
+	-- the caption: white on a dark translucent capsule. Under its glyphs the bare ribbon face is #9A5BF2 to #A66DF6, where the
+	-- thin 21 px text was 2.9:1 in #F1E6FF and is 3.4:1 in plain white; the font "small" has no shadow to help it, and a
+	-- heavier font is not for this change. The capsule (the shelf colour of the ribbon, the colour of the segments below)
+	-- takes white to 5.0:1 at its lightest row (5.6 at the bottom), measured in the web build.
+	local layers = i18n.t("town.layers", { done = p.done, total = p.total })
+	local layers_w = math.min(kit.text_width(ui.font_for("small", layers), layers, 21), rw - 64)
+	s:round(rib, 0, -6, layers_w + 36, 22, "#6C32CF", { alpha = 0.55, radius = 11 })
+	s:text(rib, layers, 0, -4, { font = "small", size = 21, color = "white", max_width = rw - 64 })
 	-- the track progress: one segment per layer
 	local n = math.max(1, p.total)
 	local bw = rw - 150
@@ -252,11 +283,14 @@ function Hud:build_ribbon(parent)
 	end
 	s:anchor(toggle.node, "top")
 	self:target("view", self:top(652, M.RIBBON_Y))
-	self:build_notebook_button(parent)
+	-- the songbook has its own tab in the navigation unless Band and Chart take the room (a server is connected)
+	if self.online then self:build_notebook_button(parent) end
 end
 
--- The songbook (WP-9): a small button under the day / concert toggle (the art keeps its zone free: UI_ZONES in
--- tools/art/gen_art.py). A dot says a finished song is waiting to be looked at.
+-- The songbook (WP-9) in a town that shows the five tabs (Band and Chart: a server is connected): a small button
+-- under the day / concert toggle (the art keeps its zone free: UI_ZONES in tools/art/gen_art.py). A dot says a
+-- finished song is waiting to be looked at. Without a server the songbook is a tab of the navigation instead
+-- (Hud:build_nav) and this button is not drawn.
 M.NOTEBOOK_X, M.NOTEBOOK_Y = 652, 1028
 function Hud:build_notebook_button(parent)
 	local s, town = self.ui, self.town
@@ -271,6 +305,7 @@ function Hud:build_notebook_button(parent)
 	if app.meta:songbook_pending() then
 		local dot = s:circle(b.node, 30, 26, 26, "pink")
 		if dot and not fx.reduced() then ui.pulse(dot, 0.15, 0.6) end
+		self.notebook_dot = dot
 	end
 	self:target("notebook", self:top(M.NOTEBOOK_X, M.NOTEBOOK_Y))
 end
@@ -420,6 +455,13 @@ end
 -- The round "Map" button at the right end of the level row (the level button is narrower to make room).
 M.LEVEL_X, M.LEVEL_W, M.NOTE_X = 288, 470, 100
 M.MAP_X, M.MAP_W = 620, 150
+-- The label of the level button (x from the middle of the button, at most this wide in px). The play icon sits at the left end
+-- (its right edge 157 px left of the middle). Beside the three notes of a running streak the label gives way to them: 34 px left
+-- of the middle, 216 px at most (it ends where the first note starts). Without notes (no streak yet) it stands alone, centred
+-- on the button, and may take the room up to the same 15 px of air next to the icon: 2 x (157 - 15) = 284 px, which the
+-- longest label before level 12 ("Уровень 11", 283 px at 48 px) fills without shrinking.
+M.LABEL_X, M.LABEL_W = -34, 216
+M.LABEL_ALONE_X, M.LABEL_ALONE_W = 0, 284
 
 function Hud:build_map_button(parent)
 	local s = self.ui
@@ -464,15 +506,18 @@ function Hud:build_level(parent)
 	s:anchor(b.node, "bottom")
 	self.level_btn = b.node
 	self:target("level", self:bottom(x, y))
+	-- the label gives way to the notes of a running streak; with no streak (no notes) it stands alone, centred on the button
 	if b.label then
-		gui.set_position(b.label, vmath.vector3(-34, 6, 0))
-		b.label_info.max_width = 216
+		local alone = #v.notes == 0
+		gui.set_position(b.label, vmath.vector3(alone and M.LABEL_ALONE_X or M.LABEL_X, 6, 0))
+		b.label_info.max_width = alone and M.LABEL_ALONE_W or M.LABEL_W
 		s:_fit_text(b.label, b.label_info)
 	end
-	-- hit streak: three notes inside the button. Once the streak runs (level 12 on) the note of a booster that
-	-- is still locked is drawn closed; before that nothing runs and the notes are plain empty ones.
+	-- hit streak: three notes inside the button, drawn only while a streak counts (level 12 on: views.level_button leaves
+	-- `notes` empty before that, nothing is drawn and the streak pop has nothing to light). The note of a booster that is
+	-- still locked is drawn closed.
 	for i, note in ipairs(v.notes) do
-		local closed = v.streak_active and note.unlocked == false
+		local closed = note.unlocked == false
 		self.notes[i] = kit.note({ ui = s }, b.node, M.NOTE_X + (i - 1) * 42, 6, { lit = note.lit, unlocked = not closed }, 52, 0.55)
 		self.closed[i] = closed
 	end
@@ -491,13 +536,14 @@ function Hud:note_pos(i)
 	return self:bottom(M.LEVEL_X + M.NOTE_X + (i - 1) * 42, M.LEVEL_Y + 6)
 end
 
--- Is there a streak note `i` that can light up (its booster is unlocked)?
+-- Is there a streak note `i` that can light up (its booster is unlocked)? False for a button without notes (no streak
+-- counts yet, the all-done button, the HUD before its first drawing) and for any index no note has.
 function Hud:note_open(i)
 	return self.notes ~= nil and self.notes[i] ~= nil and not self.closed[i]
 end
 
 -- Lights the streak note `i` with a pop and sparkles. A closed note (its booster is still locked) stays
--- closed: false.
+-- closed, and a button without notes has nothing to light: false, nothing drawn, nothing to fault on.
 function Hud:streak_pop(i)
 	if not self:note_open(i) then return false end
 	local n = self.notes[i]
@@ -518,9 +564,10 @@ function Hud:build_nav(parent)
 	local bar = s:round(parent, 360, NAV_CY, 700, 136, "#FAF6FF", { radius = 46 }) -- (not pure white: the window layout tests take a pure white box for a panel)
 	s:anchor(bar, "bottom")
 	self.nav = {}
-	for i, item in ipairs(M.NAV) do
-		local x = -276 + (i - 1) * 138
-		local b = s:button({ parent = bar, x = x, y = 0, w = 132, h = 112, style = item.active and "purple" or "flat",
+	local items = M.nav_items(self.online and true or false)
+	for i, item in ipairs(items) do
+		local x = M.nav_x(i, #items)
+		local b = s:button({ parent = bar, x = x, y = 0, w = M.NAV_TAB_W, h = 112, style = item.active and "purple" or "flat",
 			icon = item.icon, icon_size = 60, sfx = item.soon and "tap" or "button",
 			on_click = function() town:on_nav(item, self.nav[item.id]) end })
 		if b.icon then
@@ -536,6 +583,14 @@ function Hud:build_nav(parent)
 		end
 		self.nav[item.id] = b.node
 		self:target("nav_" .. item.id, self:bottom(360 + x, NAV_CY))
+		if item.id == "notebook" then
+			-- a dot at the corner of the icon says a finished song is waiting to be looked at
+			if app.meta:songbook_pending() then
+				self.notebook_dot = s:circle(b.node, 34, 42, 26, "pink")
+				if self.notebook_dot and not fx.reduced() then ui.pulse(self.notebook_dot, 0.15, 0.6) end
+			end
+			self:target("notebook", self:bottom(360 + x, NAV_CY)) -- the name the QA tools know the songbook by
+		end
 	end
 end
 
@@ -546,6 +601,10 @@ function Hud:build()
 	if self.layer then s:clear(self.layer) end
 	self.layer = s:layer(self.town.c_ui)
 	self.targets = {}
+	self.notebook_dot = nil
+	-- a server is connected: the five tabs with Band and Chart (see M.nav_items); decided once per drawing, so the
+	-- ribbon and the navigation always agree about where the songbook is
+	self.online = social.available()
 	self:build_top(self.layer)
 	self:build_ribbon(self.layer)
 	self:build_task(self.layer)

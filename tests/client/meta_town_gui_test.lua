@@ -2,6 +2,7 @@
 -- what it shows, what a tap does, the animated steps, district paging, hints, language, window sizes.
 
 local G = require("tests.client.meta_gui_helper")
+local A = require("tests.client.layout_audit")
 local analytics = require("client.services.analytics")
 local layout = require("client.layout")
 local bus = require("client.bus")
@@ -59,13 +60,34 @@ local function record_slides(c)
 	return dirs
 end
 
+-- Runs fn(c) on a town with a (mock) server connected: the navigation then has Band and Chart. The provider is
+-- global state: it is taken away again whatever happens, or the next test would meet five tabs.
+local function with_server(fn, setup)
+	local social = require("client.services.social")
+	local social_engine = require("client.social")
+	local ok, err = pcall(function()
+		G.with_town({ setup = function(app, c)
+			social_engine.reset()
+			social.set_provider(require("client.services.social_mock").new())
+			if setup then setup(app, c) end
+		end }, fn)
+	end)
+	social.set_provider(nil)
+	social_engine.reset()
+	if not ok then error(err, 0) end
+end
+
 describe("screens/town/town.gui_script", function()
 	it("builds the first town: top bar, task card, level button, navigation", function()
 		G.with_town({}, function(c)
 			local t = c.town
 			for _, text in ipairs({ "Full", "500", "0", "Lo-fi Café", "Track layers: 0/6", "Concert", "Turntable",
-				"Adds Beat to the track", "Level 1", "Shop", "Band", "Town", "Chart", "Jukebox" }) do
+				"Adds Beat to the track", "Level 1", "Shop", "Town", "Songbook", "Jukebox" }) do
 				assert_true(t:has_text(text, true), "no '" .. text .. "' in: " .. G.dump(t))
+			end
+			-- no server is connected: Band and Chart would only say so, they are not on the navigation at all
+			for _, text in ipairs({ "Band", "Chart" }) do
+				assert_false(t:has_text(text, true), "'" .. text .. "' is shown without a server")
 			end
 			assert_eq(#c.E.audit(), 0)
 			assert_true(t:stats().nodes < 400, "node count " .. t:stats().nodes)
@@ -77,6 +99,53 @@ describe("screens/town/town.gui_script", function()
 			local music = c.E.posted("music", "main:/audio#audio")
 			assert_eq(music[#music].message.district, "cafe")
 		end)
+	end)
+
+	it("prints the track-layers caption of the ribbon in white on a dark capsule that covers it", function()
+		-- the ribbon face is up to #AA74F7 under the glyphs (3.2:1 for white, 2.7 for the old #F1E6FF) and the font "small" has
+		-- no shadow: the capsule is what brings the thin caption to 4.5:1
+		local lightest = { 0xAA / 255, 0x74 / 255, 0xF7 / 255 }
+		for _, case in ipairs({ { "en", "Track layers: 0/6" }, { "ru", "Слоёв трека: 0 из 6" }, { "ko", "트랙 레이어: 0/6" } }) do
+			local lang, text = case[1], case[2]
+			G.with_town({ language = lang }, function(c)
+				local E = c.E
+				local caption = c.town:find(text)
+				assert_true(caption ~= nil, lang .. ": " .. G.dump(c.town))
+				local col = caption.color
+				assert_true(col.x > 0.99 and col.y > 0.99 and col.z > 0.99, lang .. ": the caption is white")
+				-- the capsule: a box of the ribbon drawn before the caption, in the colour of the segments below
+				local capsule, order
+				for i, n in ipairs(caption.parent.children) do
+					if n == caption then order = i end
+				end
+				for i, n in ipairs(caption.parent.children) do
+					if n.kind == "box" and n.size.y == 22 and math.abs(n.color.x - 0x6C / 255) < 0.01 and math.abs(n.color.y - 0x32 / 255) < 0.01
+						and math.abs(n.color.z - 0xCF / 255) < 0.01 then
+						capsule = n
+						assert_true(i < order, lang .. ": the capsule is drawn under the caption")
+					end
+				end
+				assert_true(capsule ~= nil, lang .. ": no capsule under the caption")
+				local a = capsule.color.w
+				local r, g, b = lightest[1] + (capsule.color.x - lightest[1]) * a, lightest[2] + (capsule.color.y - lightest[2]) * a,
+					lightest[3] + (capsule.color.z - lightest[3]) * a
+				local ratio = A.contrast(1, 1, 1, r, g, b)
+				assert_true(ratio >= A.SOFT_NORM, string.format("%s: white on the capsule over the lightest ribbon pixel is %.2f:1", lang, ratio))
+				-- it covers the caption with a margin on both sides and sits on its middle line
+				local x0, y0, x1, y1 = E.rect(capsule)
+				local ax, ay = E.to_logical(x0, y0)
+				local bx, by = E.to_logical(x1, y1)
+				local cx0, cx1, cy0, cy1 = math.min(ax, bx), math.max(ax, bx), math.min(ay, by), math.max(ay, by)
+				for _, row in ipairs(A.texts(c)) do
+					if row.node == caption then
+						assert_true(cx0 <= row.rect[1] - 12 and cx1 >= row.rect[3] + 12, string.format("%s: the capsule %.0f-%.0f covers the text %.0f-%.0f", lang, cx0, cx1, row.rect[1], row.rect[3]))
+						-- (the stub places a text by a line-box model: within 3 px of the capsule's middle is what the engine shows centred)
+						local dy = math.abs((cy0 + cy1) / 2 - (row.rect[2] + row.rect[4]) / 2)
+						assert_true(dy <= 3 and cy1 - cy0 >= 20, string.format("%s: the capsule %.0f-%.0f sits on the text %.0f-%.0f", lang, cy0, cy1, row.rect[2], row.rect[4]))
+					end
+				end
+			end)
+		end
 	end)
 
 	it("shows the Hard tag of a level from its file and the streak notes", function()
@@ -594,18 +663,30 @@ describe("screens/town/town.gui_script", function()
 		end)
 	end)
 
-	it("opens the band and chart windows (no server: they say so) and the shop and the jukebox", function()
+	it("has four tabs without a server (Shop, Town, Songbook, Jukebox), spread over the plate, and each opens its window", function()
 		G.with_town({}, function(c)
-			tap_target(c, "nav_band")
+			local tg = c.app.ui.targets
+			local hud = c.town.self.t.hud
+			assert_false(hud.online)
+			-- Band and Chart are not there: nothing drawn, nothing to tap
+			assert_eq(tg.nav_band, nil)
+			assert_eq(tg.nav_chart, nil)
+			assert_eq(hud.nav.band, nil)
+			assert_eq(hud.nav.chart, nil)
+			-- the four tabs share the plate (centre x = 360) 172 px apart, the town one second from the left
+			for i, id in ipairs({ "shop", "town", "notebook", "jukebox" }) do
+				assert_true(tg["nav_" .. id] ~= nil, "no tab '" .. id .. "'")
+				assert_near(tg["nav_" .. id].x, 360 + (i - 2.5) * 172, 0.01, id)
+				assert_near(tg["nav_" .. id].y, tg.nav_shop.y, 0.01, id)
+			end
+			-- the small songbook button under the concert toggle is gone: its tab is the one place (and the QA name `notebook`)
+			assert_eq(hud.notebook_btn, nil)
+			assert_near(tg.notebook.x, tg.nav_notebook.x, 0.01)
+			assert_near(tg.notebook.y, tg.nav_notebook.y, 0.01)
+			tap_target(c, "nav_notebook")
 			c.run(0.7)
-			assert_eq(c.app.ui.popup, "band")
-			assert_eq(c.app.ui.band.stage, "unavailable")
-			c.app.close_popup()
-			c.run(0.6)
-			tap_target(c, "nav_chart")
-			c.run(0.7)
-			assert_eq(c.app.ui.popup, "chart")
-			assert_eq(c.app.ui.chart.stage, "unavailable")
+			assert_eq(c.app.ui.popup, "notebook")
+			assert_eq(c.app.ui.notebook.district, "cafe")
 			c.app.close_popup()
 			c.run(0.6)
 			tap_target(c, "nav_shop")
@@ -618,6 +699,10 @@ describe("screens/town/town.gui_script", function()
 			assert_eq(c.app.ui.popup, "jukebox")
 			c.app.close_popup()
 			c.run(0.6)
+			-- the town tab is the one we are on: no window
+			tap_target(c, "nav_town")
+			c.run(0.6)
+			assert_eq(c.app.ui.popup, nil)
 			-- the coins "+" opens the shop on the coins tab, the lives pill the lives window, the gear the settings
 			tap_target(c, "coins_plus")
 			c.run(0.6)
@@ -633,6 +718,155 @@ describe("screens/town/town.gui_script", function()
 			tap_target(c, "settings")
 			c.run(0.6)
 			assert_eq(c.app.ui.popup, "settings")
+		end)
+	end)
+
+	it("shows the five tabs again when a server is connected: Band and Chart work, the songbook keeps its small button", function()
+		with_server(function(c)
+			local tg = c.app.ui.targets
+			local hud = c.town.self.t.hud
+			assert_true(hud.online)
+			-- Shop | Band | Town | Chart | Jukebox, 138 px apart around the centre of the plate: as the bar always had them
+			for i, id in ipairs({ "shop", "band", "town", "chart", "jukebox" }) do
+				assert_true(tg["nav_" .. id] ~= nil, "no tab '" .. id .. "'")
+				assert_near(tg["nav_" .. id].x, 360 + (i - 3) * 138, 0.01, id)
+			end
+			assert_near(tg.nav_shop.x, 84, 0.01)
+			assert_near(tg.nav_jukebox.x, 636, 0.01)
+			for _, text in ipairs({ "Shop", "Band", "Town", "Chart", "Jukebox" }) do
+				assert_true(c.town:has_text(text, true), "no '" .. text .. "'")
+			end
+			-- the songbook has no tab here: its small button under the concert toggle stays, so it is never out of reach
+			assert_eq(tg.nav_notebook, nil)
+			assert_false(c.town:has_text("Songbook", true))
+			assert_true(hud.notebook_btn ~= nil)
+			assert_near(tg.notebook.x, 652, 0.01)
+			tap_target(c, "nav_band")
+			c.run(0.7)
+			assert_eq(c.app.ui.popup, "band")
+			assert_eq(c.app.ui.band.stage, "signin") -- a server, but nobody signed in
+			c.app.close_popup()
+			c.run(0.6)
+			tap_target(c, "nav_chart")
+			c.run(0.7)
+			assert_eq(c.app.ui.popup, "chart")
+			assert_eq(c.app.ui.chart.stage, "signin")
+			c.app.close_popup()
+			c.run(0.6)
+			tap_target(c, "notebook")
+			c.run(0.7)
+			assert_eq(c.app.ui.popup, "notebook")
+			c.app.close_popup()
+			c.run(0.6)
+			tap_target(c, "nav_shop")
+			c.run(0.6)
+			assert_eq(c.app.ui.popup, "shop")
+			c.app.close_popup()
+			c.run(0.6)
+			tap_target(c, "nav_jukebox")
+			c.run(0.6)
+			assert_eq(c.app.ui.popup, "jukebox")
+		end)
+	end)
+
+	it("builds the navigation by the server flag: four tabs, then five, then four again", function()
+		local hud_mod = require("screens.town.hud")
+		local function ids(list)
+			local out = {}
+			for i, item in ipairs(list) do out[i] = item.id end
+			return out
+		end
+		assert_same(ids(hud_mod.nav_items(false)), { "shop", "town", "notebook", "jukebox" })
+		assert_same(ids(hud_mod.nav_items(true)), { "shop", "band", "town", "chart", "jukebox" })
+		-- Town is the lit tab, the songbook one is an ordinary tab with its own icon and label
+		local notebook
+		for _, item in ipairs(hud_mod.nav_items(false)) do
+			if item.id == "town" then assert_true(item.active) end
+			if item.id == "notebook" then notebook = item end
+		end
+		assert_eq(notebook.icon, "ui/icons/notebook")
+		assert_eq(notebook.label, "nav.notebook")
+		-- the five tabs sit where the bar always put them; four are spread over the same plate
+		for i = 1, 5 do assert_eq(hud_mod.nav_x(i, 5), -276 + (i - 1) * 138) end
+		for i = 1, 4 do assert_eq(hud_mod.nav_x(i, 4), -258 + (i - 1) * 172) end
+		-- the same town, a server connecting while it is open: the next drawing has Band and Chart
+		G.with_town({}, function(c)
+			local social = require("client.services.social")
+			local social_engine = require("client.social")
+			local hud = c.town.self.t.hud
+			assert_eq(c.app.ui.targets.nav_band, nil)
+			local ok, err = pcall(function()
+				social.set_provider(require("client.services.social_mock").new())
+				c.town.self.t.dirty_ui = true
+				c.step(3)
+				assert_true(hud.online)
+				assert_true(c.app.ui.targets.nav_band ~= nil and c.app.ui.targets.nav_chart ~= nil)
+				assert_eq(c.app.ui.targets.nav_notebook, nil)
+			end)
+			social.set_provider(nil)
+			social_engine.reset()
+			if not ok then error(err, 0) end
+			c.town.self.t.dirty_ui = true
+			c.step(3)
+			assert_false(hud.online)
+			assert_eq(c.app.ui.targets.nav_band, nil)
+			assert_true(c.app.ui.targets.nav_notebook ~= nil)
+			assert_eq(#c.E.audit(), 0)
+		end)
+	end)
+
+	it("keeps the 'Soon' mechanism for a tab that is not ready: dimmed, a badge, a toast, no window", function()
+		local hud_mod = require("screens.town.hud")
+		local real = hud_mod.nav_items
+		hud_mod.nav_items = function(online)
+			local list = real(online)
+			for _, item in ipairs(list) do
+				if item.id == "notebook" then item.soon = true end
+			end
+			return list
+		end
+		local ok, err = pcall(function()
+			G.with_town({}, function(c)
+				assert_true(c.town:has_text("Soon", true), "the badge of a tab that is not ready")
+				tap_target(c, "nav_notebook")
+				c.run(0.7)
+				assert_eq(c.app.ui.popup, nil)
+				assert_eq(c.app.overlay.toast, "Coming soon!")
+			end)
+		end)
+		hud_mod.nav_items = real
+		if not ok then error(err, 0) end
+	end)
+
+	it("keeps the dot of a finished song on the small songbook button while the five tabs are shown", function()
+		local flow = require("client.flow")
+		with_server(function(c)
+			local hud = c.town.self.t.hud
+			assert_true(hud.online)
+			assert_true(c.app.meta:songbook_pending() ~= nil)
+			assert_true(hud.notebook_btn ~= nil)
+			assert_true(hud.notebook_dot ~= nil, "no dot on the small button")
+			assert_eq(c.app.ui.targets.nav_notebook, nil)
+		end, function(app)
+			for _ = 1, 20 do assert(flow.debug_win(3, false, true)) end
+		end)
+	end)
+
+	it("puts the dot of a finished song on the songbook tab, and takes it away when the song was looked at", function()
+		local flow = require("client.flow")
+		G.with_town({ setup = function(app)
+			for _ = 1, 20 do assert(flow.debug_win(3, false, true)) end -- the song of the cafe is finished and not offered yet
+		end }, function(c)
+			local hud = c.town.self.t.hud
+			assert_true(c.app.meta:songbook_pending() ~= nil)
+			-- the songbook tab carries the dot (a pink disc at the corner of its icon), the small button is not there to carry it
+			assert_true(hud.notebook_dot ~= nil, "no dot on the tab")
+			assert_eq(hud.notebook_btn, nil)
+			c.run(2.5) -- the finished song is offered: the notebook opens on it and marks it as seen
+			assert_eq(c.app.ui.popup, "notebook")
+			assert_eq(c.app.meta:songbook_pending(), nil)
+			assert_eq(hud.notebook_dot, nil, "the dot is gone once the song was seen")
+			assert_eq(#c.E.audit(), 0)
 		end)
 	end)
 
@@ -816,9 +1050,9 @@ describe("screens/town: hit-streak notes of locked boosters (decisions.md item 1
 			assert_eq(c.app.meta:level_to_play(), 16)
 			assert_same(flipbooks(c, "note_on", "note_off", "lock"), { note_on = 2, note_off = 1, lock = 1 })
 		end)
-		-- before level 12 no streak runs: plain empty notes, no padlocks (the whole widget is not there yet)
+		-- before level 12 no streak runs: no notes at all, so no padlocks either (the whole widget is not there yet)
 		G.with_town({}, function(c)
-			assert_same(flipbooks(c, "note_on", "note_off", "lock"), { note_on = 0, note_off = 3, lock = 0 })
+			assert_same(flipbooks(c, "note_on", "note_off", "lock"), { note_on = 0, note_off = 0, lock = 0 })
 		end)
 		-- level 12: the streak starts, only the Riff slot is open
 		G.with_town({ setup = function(app) G.win(app, 11) end }, function(c)
@@ -855,6 +1089,190 @@ describe("screens/town: hit-streak notes of locked boosters (decisions.md item 1
 			assert_eq(pops, 1)
 			assert_false(c.app.ui.busy)
 			assert_eq(steps ~= nil, true)
+		end)
+	end)
+end)
+
+-- The review of the first minutes (chatgpt/FROM_CHATGPT.md section 1, our answer in FROM_CLAUDE.md): three pale notes in the
+-- level button look like a separate counter while no streak exists. They are drawn only once the streak counts (level 12 on,
+-- views.level_button); before that the label stands alone, centred on the button.
+describe("screens/town: the streak notes of the level button belong to a streak that counts", function()
+	local i18n = require("client.i18n")
+
+	-- x0, x1 (logical px) of a node; a text is measured with the real advances of its font, like the layout audit does
+	local function span(c, n)
+		local x0, _, x1 = c.E.rect(n)
+		local a, b = c.E.to_logical(x0, 0), c.E.to_logical(x1, 0)
+		return math.min(a, b), math.max(a, b)
+	end
+
+	local function child_with_anim(node, anim)
+		for _, ch in ipairs(node.children or {}) do
+			if ch.anim == anim then return ch end
+		end
+		return nil
+	end
+
+	-- The level button of the town on display: the HUD, its label, the play icon at its left end and the size of the label's
+	-- font in logical px (as the audit measures it, shrink to fit included).
+	local function parts(c, level)
+		local hud = c.town.self.t.hud
+		local text = i18n.t("town.level", { n = level })
+		local label = c.town:find(text)
+		assert_true(label ~= nil, "no label '" .. text .. "' in: " .. G.dump(c.town))
+		local icon = child_with_anim(hud.level_btn, "ui_icons_play_dark")
+		assert_true(icon ~= nil, "no play icon on the level button")
+		local font_px
+		for _, row in ipairs(A.texts(c)) do
+			if row.node == label then font_px = row.font_px end
+		end
+		return hud, label, icon, font_px
+	end
+
+	it("draws no notes before the streak counts and stands the label alone, centred on the button, in every language", function()
+		for _, lang in ipairs({ "en", "ru", "ko" }) do
+			for _, level in ipairs({ 1, 9, 11 }) do
+				G.with_town({ language = lang, setup = function(app) if level > 1 then G.win(app, level - 1) end end }, function(c)
+					local what = lang .. " level " .. level
+					assert_eq(c.app.meta:level_to_play(), level)
+					local hud, label, icon, font_px = parts(c, level)
+					-- the rule of the view model reaches the screen: nothing of the streak is drawn
+					assert_eq(#hud.level_view.notes, 0, what)
+					assert_eq(#hud.notes, 0, what)
+					assert_same(flipbooks(c, "note_on", "note_off", "lock"), { note_on = 0, note_off = 0, lock = 0 })
+					-- centred: the middle of the measured text is the middle of the button (the pulse scales both about it)
+					local lx0, lx1 = span(c, label)
+					local bx0, bx1 = span(c, hud.level_btn)
+					assert_near((lx0 + lx1) / 2, (bx0 + bx1) / 2, 0.6, what .. ": the label is not centred")
+					-- inside the button, clear of the play icon at its left end
+					local _, ix1 = span(c, icon)
+					assert_true(lx0 - ix1 >= 8, string.format("%s: the label starts %.1f px after the play icon", what, lx0 - ix1))
+					assert_true(bx1 - lx1 >= 8, what .. ": the label reaches the edge of the button")
+					-- the full 48 px of the label (the room is there: nothing is shrunk), and the layout stays clean
+					assert_true(font_px >= 47 and font_px <= 50, what .. ": the label is " .. tostring(font_px) .. " px")
+					assert_eq(#c.E.audit(), 0, what)
+					local bad = A.check(c)
+					assert_eq(#bad, 0, what .. ": " .. table.concat(bad, "; "))
+				end)
+			end
+		end
+	end)
+
+	it("keeps the label beside the three notes once the streak counts (level 12 on): left of the first note, clear of the play icon", function()
+		for _, lang in ipairs({ "en", "ru", "ko" }) do
+			for _, level in ipairs({ 12, 14, 30 }) do
+				G.with_town({ language = lang, setup = function(app) G.win(app, level - 1) end }, function(c)
+					local what = lang .. " level " .. level
+					local hud, label, icon, font_px = parts(c, level)
+					assert_eq(#hud.level_view.notes, 3, what)
+					assert_eq(#hud.notes, 3, what)
+					local lx0, lx1 = span(c, label)
+					local nx0 = span(c, hud.notes[1])
+					local _, ix1 = span(c, icon)
+					assert_true(lx1 <= nx0 + 1, string.format("%s: the label ends at %.1f, the first note starts at %.1f", what, lx1, nx0))
+					assert_true(lx0 - ix1 >= 8, string.format("%s: the label starts %.1f px after the play icon", what, lx0 - ix1))
+					assert_true(font_px >= 36, what .. ": the label is " .. tostring(font_px) .. " px")
+					assert_eq(#c.E.audit(), 0, what)
+					local bad = A.check(c)
+					assert_eq(#bad, 0, what .. ": " .. table.concat(bad, "; "))
+				end)
+			end
+		end
+	end)
+
+	it("lets the notes and the label follow the streak while the town is shown, the button itself staying as it was", function()
+		G.with_town({ language = "ru", setup = function(app) G.win(app, 10) end }, function(c)
+			local t = c.town.self.t
+			local base = c.app.ui.targets.level
+			local w, h = t.hud.level_btn.size.x, t.hud.level_btn.size.y
+			local function check(what, level, notes, flip)
+				c.run(1.5) -- (the HUD is drawn again once the meta says it changed and the show is idle)
+				local hud, label = parts(c, level)
+				assert_eq(#hud.notes, notes, what)
+				assert_same(flipbooks(c, "note_on", "note_off", "lock"), flip, what)
+				-- the same button: its size and its QA target
+				assert_eq(hud.level_btn.size.x, w, what)
+				assert_eq(hud.level_btn.size.y, h, what)
+				assert_near(c.app.ui.targets.level.x, base.x, 0.01, what)
+				assert_near(c.app.ui.targets.level.y, base.y, 0.01, what)
+				local lx0, lx1 = span(c, label)
+				local bx0, bx1 = span(c, hud.level_btn)
+				local off = (lx0 + lx1) / 2 - (bx0 + bx1) / 2
+				if notes == 0 then
+					assert_near(off, 0, 0.6, what .. ": the label stands alone and centred")
+				else
+					assert_true(off < -20, string.format("%s: the label made room for the notes (%.1f px off the middle)", what, off))
+				end
+				assert_eq(#c.E.audit(), 0, what)
+				local bad = A.check(c)
+				assert_eq(#bad, 0, what .. ": " .. table.concat(bad, "; "))
+			end
+			check("level 11", 11, 0, { note_on = 0, note_off = 0, lock = 0 })
+			G.win(c.app, 1) -- level 11 won: the streak counts from the next level on, nothing is lit yet
+			check("level 12", 12, 3, { note_on = 0, note_off = 3, lock = 2 })
+			G.win(c.app, 1) -- level 12 won: the streak starts, the Riff note lights up
+			check("level 13, a streak of 1", 13, 3, { note_on = 1, note_off = 2, lock = 2 })
+			assert(require("client.flow").debug_lose()) -- a loss puts the streak out: the notes stay (the streak counts from level 12), none lit
+			check("level 13 after a loss", 13, 3, { note_on = 0, note_off = 3, lock = 2 })
+			c.app.reset_save(7, c.E.clock) -- a new save: level 1, no streak, the notes are gone and the label is centred again
+			check("a new save", 1, 0, { note_on = 0, note_off = 0, lock = 0 })
+		end)
+	end)
+
+	it("lets the streak pop do nothing, without a fault, when the button has no notes", function()
+		G.with_town({}, function(c)
+			local t = c.town.self.t
+			local nodes = c.town:stats().nodes
+			c.town:ctx(function()
+				for _, i in ipairs({ 0, 1, 2, 3, 4 }) do
+					assert_false(t.hud:note_open(i), "note " .. i)
+					assert_false(t.hud:streak_pop(i), "note " .. i)
+				end
+			end)
+			assert_eq(c.town:stats().nodes, nodes, "a pop without notes draws nothing")
+			-- the reward step of a result that carries a streak, on a town whose button has no notes: no pop, the step ends
+			local pops = 0
+			local real = t.hud.streak_pop
+			t.hud.streak_pop = function(self, i)
+				local ok = real(self, i)
+				if ok then pops = pops + 1 end
+				return ok
+			end
+			c.app.push_reward({ won = true, streak = 3, level_id = 14 })
+			c.run(3)
+			assert_eq(pops, 0)
+			assert_false(c.app.ui.busy, "the show ends")
+			assert_eq(#c.E.audit(), 0)
+		end)
+	end)
+
+	it("opens the start window from the QA target and from the label of the level button, with notes and without", function()
+		for _, level in ipairs({ 3, 14 }) do
+			G.with_town({ setup = function(app) G.win(app, level - 1) end }, function(c)
+				tap_target(c, "level")
+				c.step(30)
+				assert_eq(c.app.ui.popup, "start", "the QA target, level " .. level)
+				c.app.close_popup()
+				c.run(0.6)
+				c.town:tap_text(i18n.t("town.level", { n = level }))
+				c.step(30)
+				assert_eq(c.app.ui.popup, "start", "the label, level " .. level)
+			end)
+		end
+	end)
+
+	it("is a still button with reduced motion, with notes and without: no pulse (the pulse is there without the setting)", function()
+		local ui = require("client.ui")
+		for _, level in ipairs({ 5, 14 }) do
+			G.with_town({ setup = function(app) G.win(app, level - 1); app.set_setting("reduced_motion", true) end }, function(c)
+				local hud = c.town.self.t.hud
+				assert_true(c.app.reduced_motion())
+				assert_false(ui.is_pulsing(hud.level_btn), "level " .. level)
+				assert_eq(#hud.notes, level == 5 and 0 or 3)
+			end)
+		end
+		G.with_town({ setup = function(app) G.win(app, 4) end }, function(c)
+			assert_true(ui.is_pulsing(c.town.self.t.hud.level_btn))
 		end)
 	end)
 end)
@@ -1089,11 +1507,17 @@ describe("screens/town: the room while its pictures download (the web build)", f
 		{ w = { 360, 640 }, safe = { left = 0, top = 24, right = 0, bottom = 0 } },
 		{ w = { 720, 1280 }, safe = { left = 0, top = 48, right = 0, bottom = 30 } },
 	}
-	local function each_room_note(mode, fn)
+	-- online: a (mock) server is connected, so the town shows Band and Chart and the songbook is the small button under the
+	-- day / concert toggle (without a server it is a tab of the navigation and the button is not drawn)
+	local function each_room_note(mode, fn, online)
 		for _, shape in ipairs(ROOM_NOTE_SHAPES) do
 			for _, lang in ipairs({ "en", "ru", "ko" }) do
 				local calls = {}
 				local ok, err = pcall(G.with_town, { window = shape.w, safe = shape.safe, language = lang, setup = function(app)
+					if online then
+						require("client.social").reset()
+						require("client.services.social").set_provider(require("client.services.social_mock").new())
+					end
 					for _, d in ipairs(app.meta:districts()) do
 						if d.id == "midnight_cafe" then break end
 						G.build_tasks(app, d.id) -- district 16, the first of Part 2, is the one being built
@@ -1134,6 +1558,10 @@ describe("screens/town: the room while its pictures download (the web build)", f
 					fn(c, label, plate, text)
 				end)
 				require("client.packs")._reset()
+				if online then -- the provider is global state: taken away again whatever happened
+					require("client.services.social").set_provider(nil)
+					require("client.social").reset()
+				end
 				if not ok then error(err, 0) end
 			end
 		end
@@ -1158,6 +1586,7 @@ describe("screens/town: the room while its pictures download (the web build)", f
 	-- with the note anchored to the top like the button that happened in every window shape. Both are anchored to the top, so
 	-- the gap between them holds in every shape. The plate is narrower now, and the longest text ("no connection") still
 	-- sits on it at full size.
+	-- The button is drawn only while a server is connected (without one the songbook is a tab of the navigation).
 	it("keeps the loading note off the songbook button, with its text on the plate, in every window shape", function()
 		for _, mode in ipairs({ "loading", "offline" }) do
 			each_room_note(mode, function(c, label, plate, text)
@@ -1173,7 +1602,7 @@ describe("screens/town: the room while its pictures download (the web build)", f
 				local tx0, _, tx1 = lbox(c, text)
 				assert_true(tx0 - px0 >= 10 and px1 - tx1 >= 10, label .. string.format(": the text (x %.0f to %.0f) is not inside the plate (x %.0f to %.0f) by 10 px", tx0, tx1, px0, px1))
 				assert_true(c.E.text_px(text) >= 26, label .. string.format(": the text is drawn at %.1f px (28 is its size)", c.E.text_px(text)))
-			end)
+			end, true)
 		end
 	end)
 end)
@@ -1301,6 +1730,672 @@ describe("screens/town: Bit listens to the layer that enters", function()
 			assert_same(moods(list), { "happy", "cheer", "listen", "idle" })
 			assert_near(when(list, "idle") - when(list, "listen"), steps().LISTEN_FOR, 0.1)
 			assert_same(frames, { ["bit/listen_2"] = true }) -- the rest frame, hands at the headphones, no animation
+		end)
+	end)
+end)
+
+-- The soft glow of the item the next star buys (the grey instruments looked like closed decoration: ChatGPT review,
+-- section 1, row 1). The rule is client/views.lua item_glow (unit tests: tests/client/meta_views_test.lua); here the nodes:
+-- screens/town/scene.lua draws them, screens/town/town.gui_script asks every frame.
+describe("screens/town: the glow of the item the next star buys", function()
+	local SCENE = "/screens/town/town.gui"
+
+	-- the glow nodes of the town (a halo with its light inside it), all rooms
+	local function auras(c)
+		local out = {}
+		for _, n in ipairs(c.E.alive_nodes(c.E.scene(SCENE))) do
+			if n.id == "aura" then out[#out + 1] = n end
+		end
+		return out
+	end
+
+	-- the live animations of a node and of the nodes under it
+	local function anims_of(c, node)
+		local count = 0
+		for _, a in ipairs(c.E.scene(SCENE).anims) do
+			local p = a.node
+			while p do
+				if p == node then
+					count = count + 1
+					break
+				end
+				p = p.parent
+			end
+		end
+		return count
+	end
+
+	-- the animated properties of a node and of the nodes under it (the stub keeps one animation per component: a scale
+	-- is three), as a sorted list without repeats
+	local function anim_fields(c, node)
+		local seen, out = {}, {}
+		for _, a in ipairs(c.E.scene(SCENE).anims) do
+			local p = a.node
+			while p do
+				if p == node then
+					if not seen[a.field] then
+						seen[a.field] = true
+						out[#out + 1] = a.field
+					end
+					break
+				end
+				p = p.parent
+			end
+		end
+		table.sort(out)
+		return out
+	end
+
+	local function item_of(c, id) return c.town.self.t.scene.items[id] end
+
+	-- the scene asked directly (its calls need the GUI context of the town script)
+	local function set_glow(c, spec)
+		c.town:ctx(function() c.town.self.t.scene:set_glow(spec) end)
+	end
+
+	-- the room (the child of the scene container) a node is in
+	local function room_of(c, node)
+		local scene_root = c.town.self.t.c_scene
+		local p = node
+		while p and p.parent ~= scene_root do p = p.parent end
+		return p
+	end
+
+	-- the grey silhouette (picture `<district>/<item>_ghost`) in the same room as a glow
+	local function silhouette_of(c, halo, key)
+		local room = room_of(c, halo)
+		for _, n in ipairs(c.E.alive_nodes(c.E.scene(SCENE))) do
+			if n.texture == "img:districts/" .. key .. "_ghost" and room_of(c, n) == room then return n end
+		end
+	end
+
+	local function is_inside(node, root)
+		local p = node
+		while p do
+			if p == root then return true end
+			p = p.parent
+		end
+		return false
+	end
+
+	it("glows the first silhouette once the first star is in the purse: under it, warm, soft, and the hint stays", function()
+		G.with_town({}, function(c)
+			assert_eq(#auras(c), 0, "no star yet: only grey silhouettes")
+			assert_eq(c.app.ui.glow, nil)
+		end)
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			local t = c.town.self.t
+			local halos = auras(c)
+			assert_eq(#halos, 1)
+			assert_eq(c.app.ui.glow, "turntable")
+			assert_eq(t.scene:glowing(), "turntable")
+			local halo, e = halos[1], item_of(c, "turntable")
+			assert_eq(e.aura, halo)
+			-- on the centre of the item, in the glow layer: the first child of the items layer, so under EVERY item of the room
+			assert_eq(halo.parent, t.scene.glow_layer)
+			assert_eq(t.scene.glow_layer.parent, t.scene.items_layer)
+			assert_eq(t.scene.items_layer.children[1], t.scene.glow_layer)
+			assert_near(halo.pos.x, e.x, 0.01)
+			assert_near(halo.pos.y, e.y, 0.01)
+			for id, item in pairs(t.scene.items) do -- order-free: every item is checked
+				assert_true(item.holder.parent == t.scene.items_layer and item.holder ~= t.scene.glow_layer, id)
+			end
+			assert_eq(#t.scene.items_layer.children, 1 + 6, "the glow layer and one holder for each of the six items")
+			assert_true(c.E.visible(e.node))
+			assert_near(e.node.color.w, 1, 0.01, "the silhouette is as it was")
+			-- a soft disc (no edge), warm, not opaque, bigger than the item but not the room
+			assert_eq(halo.texture, "px_soft")
+			assert_true(halo.color.x >= halo.color.y and halo.color.y > halo.color.z, "warm: red >= green > blue")
+			assert_true(halo.color.w > 0.2 and halo.color.w < 0.9, "soft: alpha " .. halo.color.w)
+			assert_true(halo.size.x > e.w and halo.size.y > e.h and halo.size.x < 500 and halo.size.y < 500)
+			-- it belongs to the scene (it leaves with it), not to the bars: the hint and the card are untouched
+			assert_true(is_inside(halo, t.c_scene))
+			assert_false(is_inside(halo, t.c_ui))
+			assert_eq(c.app.ui.hint, "town_first_task")
+			assert_true(c.town:has_text("Buy the first layer: the town will play music!", true), G.dump(c.town))
+			assert_true(t.hud.hint ~= nil and t.hud.card ~= nil)
+			assert_eq(#c.E.audit(), 0)
+		end)
+	end)
+
+	it("glows later items too, from the moment their stars are in the purse, and not before", function()
+		G.with_town({ setup = function(app) G.win(app, 1); G.build_tasks(app, "cafe", 2) end }, function(c)
+			assert_eq(c.app.meta:next_task().id, "piano") -- costs 2, one star is left
+			assert_eq(c.app.meta:stars(), 1)
+			assert_eq(#auras(c), 0)
+			assert_eq(c.app.ui.glow, nil)
+			assert_eq(c.app.ui.hint, nil, "no hint any more: the glow is not the hint")
+			G.give_stars(c.app, 1)
+			c.step(3)
+			assert_eq(#auras(c), 1)
+			assert_eq(c.app.ui.glow, "piano")
+			local t = c.town.self.t
+			local halo = auras(c)[1]
+			assert_eq(halo.parent, t.scene.glow_layer)
+			assert_near(halo.pos.x, 160, 0.01)
+			assert_near(halo.pos.y, 1280 - 690, 0.01)
+			-- the restored items have their own gold glow and none of this one; the glow layer is under their holders, so
+			-- the halo never washes the coloured neighbours of the piano
+			assert_eq(item_of(c, "turntable").aura, nil)
+			assert_eq(item_of(c, "lamps").aura, nil)
+			assert_true(item_of(c, "turntable").glow ~= nil)
+			assert_eq(t.scene.items_layer.children[1], t.scene.glow_layer)
+			for _, id in ipairs({ "turntable", "lamps" }) do
+				assert_true(item_of(c, id).holder.parent == t.scene.items_layer, id)
+			end
+		end)
+	end)
+
+	it("breathes: the halo swells a little and the light inside it brightens, 1.6 s a breath", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			local ui = require("client.ui")
+			local AURA = require("screens.town.scene").AURA
+			local halo = auras(c)[1]
+			assert_true(halo ~= nil)
+			local light = halo.children[1]
+			assert_true(light ~= nil and light.blend == c.E.gui.BLEND_ADD, "the light inside the halo adds its colour to the room")
+			c.run(1) -- it has grown in by now
+			assert_true(ui.is_pulsing(halo))
+			local series, bright = {}, {}
+			for i = 1, 60 * 5 do
+				c.step(1)
+				series[i], bright[i] = halo.scale.x, light.color.w
+			end
+			local lo, hi, i_lo, i_hi = math.huge, 0, 1, 1
+			for i, s in ipairs(series) do
+				if s < lo then lo, i_lo = s, i end
+				if s > hi then hi, i_hi = s, i end
+			end
+			assert_true(hi - lo >= 0.03 and hi - lo <= 0.1, "a small amplitude: " .. string.format("%.3f", hi - lo))
+			assert_near(lo, 1, 0.005)
+			local peaks = {}
+			for i = 2, #series - 1 do
+				if series[i] >= series[i - 1] and series[i] > series[i + 1] and series[i] > (lo + hi) / 2 then peaks[#peaks + 1] = i end
+			end
+			assert_true(#peaks >= 2, "peaks " .. #peaks)
+			local period = (peaks[#peaks] - peaks[1]) / (#peaks - 1) / 60
+			assert_near(period, 1.6, 0.05, "one breath")
+			-- the light follows the halo: brightest when the halo is biggest, at a share of it when it is smallest
+			assert_near(bright[i_hi], AURA.light.alpha, 0.01)
+			assert_near(bright[i_lo], AURA.light.alpha * AURA.dim, 0.01)
+			assert_true(AURA.dim >= 0.5 and AURA.dim < 1, "a gentle change of brightness")
+			assert_same(anim_fields(c, halo), { "color", "scale" }, "the breath and nothing else runs")
+			assert_near(halo.color.w, AURA.halo.alpha, 1e-6, "the halo itself keeps its strength")
+		end)
+	end)
+
+	it("stands still with reduced motion: the same glow at full strength at once, no pulse, no animation", function()
+		local strength
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			c.run(1.2)
+			strength = auras(c)[1].color.w
+		end)
+		G.with_town({ setup = function(app) G.win(app, 1); app.set_setting("reduced_motion", true) end }, function(c)
+			local ui = require("client.ui")
+			local halo = auras(c)[1]
+			assert_true(halo ~= nil)
+			assert_true(c.app.reduced_motion())
+			assert_false(ui.is_pulsing(halo))
+			assert_eq(anims_of(c, halo), 0)
+			assert_near(halo.color.w, strength, 1e-6, "as strong as the one that breathes")
+			assert_near(halo.scale.x, 1, 1e-6)
+			local light = halo.children[1]
+			assert_near(light.color.w, require("screens.town.scene").AURA.light.alpha, 1e-6, "the light at its full strength")
+			c.run(3)
+			assert_near(halo.scale.x, 1, 1e-6)
+			assert_near(halo.color.w, strength, 1e-6)
+			assert_near(light.color.w, require("screens.town.scene").AURA.light.alpha, 1e-6)
+			assert_eq(anims_of(c, halo), 0)
+			assert_eq(c.app.ui.glow, "turntable")
+		end)
+	end)
+
+	it("changes to a standing glow when the player asks for less motion in the middle of a visit", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			local ui = require("client.ui")
+			c.run(1)
+			assert_true(ui.is_pulsing(auras(c)[1]))
+			c.app.set_setting("reduced_motion", true) -- the room is drawn again
+			c.run(0.5)
+			assert_eq(#auras(c), 1, "one glow, not two")
+			local halo = auras(c)[1]
+			assert_false(ui.is_pulsing(halo))
+			assert_eq(anims_of(c, halo), 0)
+			c.app.set_setting("reduced_motion", false)
+			c.run(0.5)
+			assert_eq(#auras(c), 1)
+			assert_true(ui.is_pulsing(auras(c)[1]))
+		end)
+	end)
+
+	it("goes out when the purchase starts, stays out while the show runs, and comes back on the next item", function()
+		G.with_town({ setup = function(app) G.win(app, 1); G.give_stars(app, 1) end }, function(c)
+			assert_eq(c.app.ui.glow, "turntable") -- two stars: the turntable and the lamps are both within reach
+			tap_target(c, "task")
+			c.step(2)
+			assert_true(c.app.ui.busy)
+			assert_eq(#auras(c), 0, "no glow while the stars fly and the item lights up")
+			assert_eq(c.app.ui.glow, nil)
+			for _ = 1, 60 * 4 do
+				c.step(1)
+				if not c.app.ui.busy then break end
+				assert_eq(#auras(c), 0, "still none at " .. string.format("%.2f", c.E.clock))
+			end
+			assert_false(c.app.ui.busy)
+			c.step(3)
+			assert_eq(c.app.meta:next_task().id, "lamps")
+			assert_eq(#auras(c), 1)
+			assert_eq(c.app.ui.glow, "lamps")
+			assert_eq(item_of(c, "turntable").aura, nil, "the item that was just built has its own gold glow")
+			assert_true(item_of(c, "turntable").glow ~= nil)
+			-- the item the show has just drawn again is over the halo of the next one, like every other item
+			local t = c.town.self.t
+			assert_eq(t.scene.items_layer.children[1], t.scene.glow_layer)
+			assert_eq(auras(c)[1].parent, t.scene.glow_layer)
+		end)
+		-- one star only: the turntable is built and the lamps (1 star) are out of reach: nothing glows at the end
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			tap_target(c, "task")
+			wait_for(c, function() return not c.app.ui.busy end, 6, "the task animation")
+			c.run(1)
+			assert_eq(c.app.meta:stars(), 0)
+			assert_eq(#auras(c), 0)
+			assert_eq(c.app.ui.glow, nil)
+		end)
+	end)
+
+	it("lights a tap on it: the glowing silhouette is bought like the card", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			assert_eq(c.app.ui.glow, "turntable")
+			c.tap(370, 1280 - 712) -- the silhouette of the turntable
+			c.step(3)
+			assert_true(c.app.ui.busy)
+			assert_eq(c.app.ui.step, "task")
+			assert_eq(c.app.meta:district("cafe").done, 1)
+		end)
+	end)
+
+	it("takes its nodes and its animation away with it", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			local t = c.town.self.t
+			c.run(1)
+			local halo = auras(c)[1]
+			local with = c.town:stats()
+			local pulse = anims_of(c, halo)
+			assert_true(pulse > 0)
+			set_glow(c, nil)
+			local without = c.town:stats()
+			assert_eq(#auras(c), 0)
+			assert_eq(without.nodes, with.nodes - 2, "the halo and the light inside it")
+			assert_eq(without.anims, with.anims - pulse, "the pulse")
+			assert_eq(t.scene:glowing(), nil)
+			assert_eq(item_of(c, "turntable").aura, nil)
+			-- lit again, and again taken away: the same counts, nothing piles up
+			for _ = 1, 3 do
+				set_glow(c, { district = "cafe", id = "turntable" })
+				c.run(1)
+				assert_eq(#auras(c), 1)
+				set_glow(c, nil)
+			end
+			local again = c.town:stats()
+			assert_eq(again.nodes, without.nodes)
+			assert_eq(again.anims, without.anims)
+		end)
+	end)
+
+	it("is not lit twice for one item, and a glow asked for a grey item that is not there or is built does nothing", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			set_glow(c, { district = "cafe", id = "turntable" })
+			set_glow(c, { district = "cafe", id = "turntable" })
+			assert_eq(#auras(c), 1)
+			set_glow(c, { district = "cafe", id = "no_such_item" })
+			assert_eq(#auras(c), 0)
+			set_glow(c, { district = "jazz", id = "stage_light" }) -- a room that is not on display
+			assert_eq(#auras(c), 0)
+			set_glow(c, { district = "cafe", id = "turntable" })
+			assert_eq(#auras(c), 1)
+		end)
+		-- an item that is built (restored) never takes one
+		G.with_town({ setup = function(app) G.win(app, 1); G.build_tasks(app, "cafe", 1) end }, function(c)
+			set_glow(c, { district = "cafe", id = "turntable" })
+			assert_eq(#auras(c), 0)
+			assert_eq(item_of(c, "turntable").aura, nil)
+		end)
+	end)
+
+	-- The size of the glow follows the size of the item, but only so far: a halo of 1.8 times the item and 90 px more made a
+	-- band 911 px wide (the room is 720) of the square's garlands, and the whole window above it turned yellow.
+	it("reaches out of an item by AURA.reach at most on each side: a wide item gets a halo that hugs it", function()
+		G.with_town({ town = false }, function(c)
+			local scene_mod = require("screens.town.scene")
+			local A = scene_mod.AURA
+			assert_true(A.reach >= 100 and A.reach <= 160, "a margin of one item's size or less: " .. tostring(A.reach))
+			-- the rule on its own: a small item is as it was, a wide one is held at the reach, each side on its own
+			local w, h = scene_mod.aura_size(147, 116, A.halo)
+			assert_near(w, 147 * A.halo.mul + A.halo.pad, 1e-6, "a small item: size * mul + pad")
+			assert_near(h, 116 * A.halo.mul + A.halo.pad, 1e-6)
+			w, h = scene_mod.aura_size(456, 182, A.halo)
+			assert_near(w, 456 + 2 * A.reach, 1e-6, "a wide item: the reach is the limit")
+			assert_near(h, 182 * A.halo.mul + A.halo.pad, 1e-6, "its height is under the limit: as it was")
+			w, h = scene_mod.aura_size(0, 0, A.halo)
+			assert_true(w >= 0 and h >= 0 and w <= 2 * A.reach and h <= 2 * A.reach, "no item at all: a spot, not a hole")
+			-- every item of every district, both discs of the glow
+			local items, capped = 0, 0
+			for did, lay in pairs(scene_mod.layouts()) do -- order-free: every item is looked at on its own
+				for id, it in pairs(lay.items) do
+					local iw, ih = it.w * it.scale, it.h * it.scale
+					local name = did .. "/" .. id
+					for _, p in ipairs({ A.halo, A.light }) do
+						local dw, dh = scene_mod.aura_size(iw, ih, p)
+						assert_true(dw >= iw and dh >= ih, name .. ": the disc covers the item")
+						assert_true(dw - iw <= 2 * A.reach + 1e-6 and dh - ih <= 2 * A.reach + 1e-6, name .. ": reach")
+						local ow, oh = iw * p.mul + p.pad, ih * p.mul + p.pad -- (the sizes before the limit)
+						if ow - iw <= 2 * A.reach and oh - ih <= 2 * A.reach then
+							assert_near(dw, ow, 1e-6, name .. ": within the reach, as it was")
+							assert_near(dh, oh, 1e-6, name .. ": within the reach, as it was")
+						else
+							capped = capped + 1
+						end
+					end
+					assert_true(select(1, scene_mod.aura_size(iw, ih, A.halo)) <= 720, name .. ": the halo is not wider than the room")
+					items = items + 1
+				end
+			end
+			assert_true(items >= 90, "the whole town: " .. items .. " items")
+			assert_true(capped >= 2 and capped <= 6, "only the wide ones feel the limit: " .. capped)
+		end)
+	end)
+
+	it("draws the glow of the square's garlands, the widest item of the town, inside the width of the room", function()
+		G.with_town({ setup = function(app)
+			G.build_tasks(app, "cafe")
+			G.build_tasks(app, "jazz")
+			G.build_tasks(app, "square", 1) -- the fountain
+			G.give_stars(app, 3)
+		end }, function(c)
+			local A = require("screens.town.scene").AURA
+			assert_eq(c.app.ui.district, "square")
+			assert_eq(c.app.meta:next_task().id, "garlands")
+			assert_eq(c.app.ui.glow, "garlands")
+			local halo = auras(c)[1]
+			local e = item_of(c, "garlands")
+			assert_true(e.w > 400, "the widest item of the town: " .. e.w)
+			assert_true(halo.size.x <= 720, "the glow is not a band wider than the room: " .. halo.size.x)
+			assert_near(halo.size.x, e.w + 2 * A.reach, 0.01)
+			assert_near(halo.size.y, e.h * A.halo.mul + A.halo.pad, 0.01, "the height is as it was")
+			local light = halo.children[1]
+			assert_true(light.size.x < halo.size.x and light.size.y < halo.size.y, "the light is inside the halo")
+		end)
+		-- the first silhouette of the game keeps the size it was shown with
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			local A = require("screens.town.scene").AURA
+			local e, halo = item_of(c, "turntable"), auras(c)[1]
+			assert_near(halo.size.x, e.w * A.halo.mul + A.halo.pad, 0.01)
+			assert_near(halo.size.y, e.h * A.halo.mul + A.halo.pad, 0.01)
+		end)
+	end)
+
+	it("keeps the same glow through a change of language and counts no extra nodes", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			local halo = auras(c)[1]
+			local base = c.town:stats().nodes
+			c.app.set_setting("language", "ru")
+			c.step(10)
+			assert_true(c.town:has_text("Проигрыватель", true), G.dump(c.town))
+			assert_eq(#auras(c), 1)
+			assert_eq(auras(c)[1], halo, "the room is not drawn again for a change of words")
+			assert_eq(c.app.ui.glow, "turntable")
+			c.app.set_setting("language", "ko")
+			c.step(10)
+			assert_eq(#auras(c), 1)
+			assert_eq(auras(c)[1], halo)
+			c.app.set_setting("language", "en")
+			c.step(10)
+			assert_eq(auras(c)[1], halo)
+			assert_true(c.town:stats().nodes <= base + 4, "nodes " .. c.town:stats().nodes .. " vs " .. base)
+			assert_eq(#c.E.audit(), 0)
+		end)
+	end)
+
+	it("is covered by a window and shines again when it closes", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			assert_eq(#auras(c), 1)
+			c.app.open_popup("shop")
+			c.step(30)
+			assert_eq(c.app.ui.popup, "shop")
+			assert_eq(#auras(c), 0, "no glow behind a window")
+			assert_eq(c.app.ui.glow, nil)
+			c.app.close_popup()
+			c.run(0.8)
+			assert_eq(c.app.ui.popup, nil)
+			assert_eq(#auras(c), 1)
+			assert_eq(c.app.ui.glow, "turntable")
+			-- and the windows the town opens itself
+			c.app.open_popup("settings")
+			c.step(30)
+			assert_eq(#auras(c), 0)
+			c.app.close_popup()
+			c.run(0.8)
+			assert_eq(#auras(c), 1)
+		end)
+	end)
+
+	it("is not in the concert look and comes back with the day look", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			assert_eq(#auras(c), 1)
+			tap_target(c, "view")
+			c.run(1.5)
+			assert_eq(c.app.meta:view("cafe"), "concert")
+			assert_eq(#auras(c), 0, "the concert has its own light")
+			assert_eq(c.app.ui.glow, nil)
+			tap_target(c, "view")
+			c.run(1.5)
+			assert_eq(c.app.meta:view("cafe"), "day")
+			assert_eq(#auras(c), 1)
+			assert_eq(c.app.ui.glow, "turntable")
+			-- and under reduced motion, where the look changes at once
+			c.app.set_setting("reduced_motion", true)
+			c.run(0.5)
+			tap_target(c, "view")
+			c.run(0.3)
+			assert_eq(#auras(c), 0)
+			tap_target(c, "view")
+			c.run(0.3)
+			assert_eq(#auras(c), 1)
+		end)
+	end)
+
+	it("has nothing to light in a complete town, whatever the purse holds", function()
+		G.with_town({ setup = function(app)
+			for _, d in ipairs(app.meta:districts()) do G.build_tasks(app, d.id) end
+			G.give_stars(app, 50)
+		end }, function(c)
+			assert_eq(c.app.ui.card, "done")
+			assert_eq(#auras(c), 0)
+			assert_eq(c.app.ui.glow, nil)
+		end)
+	end)
+
+	it("glows only in the district the item stands in: paging away takes it along, paging back brings it", function()
+		G.with_town({ setup = function(app) G.build_tasks(app, "cafe"); G.give_stars(app, 1) end }, function(c)
+			local t = c.town.self.t
+			assert_eq(c.app.ui.district, "jazz")
+			assert_eq(c.app.meta:next_task().id, "stage_light")
+			assert_eq(c.app.ui.glow, "stage_light")
+			assert_eq(#auras(c), 1)
+			-- every glow stays on its own item, however the rooms slide
+			local function on_their_items()
+				for _, halo in ipairs(auras(c)) do
+					local sil = silhouette_of(c, halo, "jazz/stage_light")
+					assert_true(sil ~= nil, "a glow with no silhouette in its room")
+					local ax, ay = c.E.centre(halo)
+					local sx, sy = c.E.centre(sil)
+					assert_near(ax, sx, 0.5, "the glow follows its item")
+					assert_near(ay, sy, 0.5, "the glow follows its item")
+				end
+			end
+			-- to the finished cafe: no item of it is the next one, the jazz room leaves with its own glow
+			tap_target(c, "nav_prev")
+			local left_with_it = 0
+			for _ = 1, 60 * 2 do
+				c.step(1)
+				on_their_items()
+				if #auras(c) > 0 and c.app.ui.sliding then left_with_it = left_with_it + 1 end
+				if c.app.ui.district == "cafe" and not c.app.ui.sliding then break end
+			end
+			assert_eq(c.app.ui.district, "cafe")
+			assert_true(left_with_it > 5, "the old room carried its glow out: " .. left_with_it)
+			c.run(0.5)
+			assert_eq(#auras(c), 0, "the cafe has no item to light")
+			assert_eq(c.app.ui.glow, nil)
+			assert_eq(c.app.ui.card, "back")
+			-- and back to the district being built: the glow is there, on the item, while the room slides in
+			tap_target(c, "back")
+			local came_with_it = 0
+			for _ = 1, 60 * 2 do
+				c.step(1)
+				on_their_items()
+				if #auras(c) > 0 and c.app.ui.sliding then came_with_it = came_with_it + 1 end
+				if c.app.ui.district == "jazz" and not c.app.ui.sliding then break end
+			end
+			assert_eq(c.app.ui.district, "jazz")
+			assert_true(came_with_it > 5, "the room slid in with the glow on it: " .. came_with_it)
+			c.run(0.5)
+			assert_eq(#auras(c), 1)
+			assert_eq(c.app.ui.glow, "stage_light")
+			assert_eq(auras(c)[1].parent, t.scene.glow_layer)
+			assert_eq(t.scene.items_layer.children[1], t.scene.glow_layer)
+			assert_eq(#c.E.audit(), 0)
+		end)
+	end)
+
+	it("does not glow in the finished district when the next task of another one is affordable", function()
+		-- the player is on the finished cafe page while the jazz bar is being built and its first item is in reach
+		G.with_town({ setup = function(app) G.build_tasks(app, "cafe"); G.give_stars(app, 3) end }, function(c)
+			assert_true(c.app.meta:next_task().affordable)
+			tap_target(c, "nav_prev")
+			wait_for(c, function() return c.app.ui.district == "cafe" and not c.app.ui.sliding end, 3, "paging back")
+			c.run(1)
+			assert_eq(c.app.ui.card, "back")
+			assert_eq(#auras(c), 0)
+			assert_eq(c.app.ui.glow, nil)
+			for _, d in ipairs(c.app.meta:district("cafe").tasks) do
+				assert_eq(item_of(c, d.id).aura, nil, d.id)
+			end
+		end)
+	end)
+
+	it("waits for the rewards of the win it came back with: lit once, after their show, not before and out again", function()
+		-- the real way to the first purchase: the level pushes its reward, the town loads with the star already in the meta,
+		-- and the stars fly in 0.45 s later. The glow must not light on the first frame only to go out when the show starts.
+		G.with_town({ town = false, setup = function(app)
+			app.push_reward(G.win(app, 1))
+		end }, function(c)
+			local t
+			c.town = c.E.script("screens/town/town.gui_script", "/screens/town/town.gui")
+			c.town:init()
+			c.app.set_screen("town", {})
+			t = c.town.self.t
+			assert_true(c.app.meta:next_task().affordable, "the star is in the meta from the start")
+			local on, was_on, shows, first_glow = 0, false, 0, nil
+			for frame = 1, 60 * 9 do
+				c.step(1)
+				local now = #auras(c) > 0
+				if now and not was_on then
+					on = on + 1
+					first_glow = first_glow or frame
+				end
+				if was_on and not now then shows = shows + 1 end
+				was_on = now
+				if now then
+					assert_false(c.app.ui.busy, "no glow while the show runs (frame " .. frame .. ")")
+					assert_true(t.rewards_started, "no glow before the rewards are queued (frame " .. frame .. ")")
+				end
+			end
+			assert_false(c.app.ui.busy)
+			assert_eq(on, 1, "the glow lit up once")
+			assert_eq(shows, 0, "and never went out again")
+			assert_true(first_glow > 60 * 1, "after the stars have landed: frame " .. tostring(first_glow))
+			assert_eq(c.app.ui.glow, "turntable")
+			assert_eq(c.app.ui.disp.stars, 1)
+		end)
+	end)
+
+	it("does not blink for a level chest that is waiting to be opened either", function()
+		G.with_town({ town = false, setup = function(app)
+			G.win(app, 9)
+			assert(require("client.flow").debug_win(3, true)) -- level 10's chest stays in the meta, as after a win on the board
+			app.commit("test")
+		end }, function(c)
+			c.town = c.E.script("screens/town/town.gui_script", "/screens/town/town.gui")
+			c.town:init()
+			c.app.set_screen("town", {})
+			assert_true(#c.app.meta:pending_chests() > 0)
+			assert_true(c.app.meta:next_task().affordable)
+			for frame = 1, 60 * 0.44 do
+				c.step(1)
+				assert_eq(#auras(c), 0, "no glow before the chest is offered (frame " .. frame .. ")")
+			end
+		end)
+	end)
+
+	it("is not asked to wait for anything when the town has no rewards to bring: the glow is there from the first frame", function()
+		G.with_town({ town = false, setup = function(app) G.win(app, 1) end }, function(c)
+			c.town = c.E.script("screens/town/town.gui_script", "/screens/town/town.gui")
+			c.town:init()
+			c.app.set_screen("town", {})
+			c.step(2)
+			assert_eq(#auras(c), 1)
+			assert_eq(c.app.ui.glow, "turntable")
+		end)
+	end)
+
+	it("is gone, with its animations, when the screen is left", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			c.run(1)
+			assert_eq(#auras(c), 1)
+			local halo = auras(c)[1]
+			assert_true(anims_of(c, halo) > 0)
+			bus.publish("screen_leaving", { from = "town", to = "level" })
+			c.step(3)
+			assert_eq(#auras(c), 0, "no glow node")
+			assert_eq(c.town.self.t.scene:glowing(), nil)
+			assert_eq(c.app.ui.glow, nil)
+			assert_true(halo.dead == true, "the old halo is deleted, not just hidden")
+			for _, a in ipairs(c.E.scene(SCENE).anims) do
+				assert_true(a.node.id ~= "aura" and not (a.node.parent and a.node.parent.id == "aura"), "an animation of the glow is still running")
+			end
+			-- and the screen goes away for good: nothing of the glow is left to run in its own right
+			c.town:final()
+			for _, a in ipairs(c.E.scene(SCENE).anims) do
+				assert_true(a.node.id ~= "aura" and not (a.node.parent and a.node.parent.id == "aura"))
+			end
+		end)
+	end)
+
+	it("is lit again for a new save and put out for a reset", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			assert_eq(#auras(c), 1)
+			c.app.reset_save(7, c.E.clock) -- a new save: no star
+			c.run(0.5)
+			assert_eq(#auras(c), 0)
+			assert_eq(c.app.ui.glow, nil)
+			G.give_stars(c.app, 1)
+			c.step(3)
+			assert_eq(#auras(c), 1)
+			assert_eq(c.app.ui.glow, "turntable")
+		end)
+	end)
+
+	it("is not drawn for a silhouette that has no picture yet (the web build downloads the rooms)", function()
+		G.with_town({ setup = function(app) G.win(app, 1) end }, function(c)
+			local e = item_of(c, "turntable")
+			-- an entry without a picture: nothing to glow behind
+			set_glow(c, nil)
+			assert_eq(#auras(c), 0)
+			e.node = nil
+			set_glow(c, { district = "cafe", id = "turntable" })
+			assert_eq(#auras(c), 0, "no glow without its item")
 		end)
 	end)
 end)

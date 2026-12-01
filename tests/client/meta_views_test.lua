@@ -22,15 +22,60 @@ end
 describe("client.views (meta screens)", function()
 	before_each(function() levels._reset() end)
 
-	it("shows the level button with its difficulty tag and streak notes", function()
+	it("shows the level button with its difficulty tag and, before level 12, without the streak notes", function()
 		fake_levels({ [1] = { difficulty = "hard", goals = {} } })
 		local m = H.new()
 		local v = views.level_button(m, levels)
 		assert_eq(v.level, 1)
 		assert_eq(v.tag, "town.hard")
+		assert_eq(#v.notes, 0, "no streak exists at level 1: the button is only the label")
+		assert_false(v.streak_active)
+		assert_false(v.all_done)
+	end)
+
+	it("draws the streak notes of the level button only while the streak counts (level 12 on), three of them", function()
+		fake_levels({})
+		local m = H.new()
+		-- levels 1 to 11: the streak does not count yet, nothing to draw
+		for _, level in ipairs({ 1, 6, 11 }) do
+			H.advance_to(m, level, T)
+			local v = views.level_button(m, levels)
+			assert_eq(v.level, level)
+			assert_false(v.streak_active, "level " .. level)
+			assert_eq(#v.notes, 0, "level " .. level)
+		end
+		-- level 12: the streak counts from here: its three notes, none lit before the first win
+		H.advance_to(m, 12, T)
+		local v = views.level_button(m, levels)
+		assert_true(v.streak_active)
+		assert_eq(#v.notes, 3)
+		for i, note in ipairs(v.notes) do assert_false(note.lit, "note " .. i) end
+		assert_same({ v.notes[1].booster, v.notes[2].booster, v.notes[3].booster }, { "riff", "sub", "disco" })
+		assert_same({ v.notes[1].unlocked, v.notes[2].unlocked, v.notes[3].unlocked }, { true, false, false }, "only the Riff is open at level 12")
+		-- a win in a row lights the first one, a loss puts it out again (the notes stay: the streak still counts from level 12)
+		H.win(m, T)
+		v = views.level_button(m, levels)
+		assert_eq(#v.notes, 3)
+		assert_true(v.notes[1].lit)
+		assert_false(v.notes[2].lit)
+		assert_eq(v.streak, 1)
+		H.lose(m, T)
+		v = views.level_button(m, levels)
 		assert_eq(#v.notes, 3)
 		assert_false(v.notes[1].lit)
-		assert_false(v.all_done)
+		assert_eq(v.streak, 0)
+	end)
+
+	it("lights all three notes of the level button after three wins in a row, and no more than three exist", function()
+		fake_levels({})
+		local m = H.new()
+		H.advance_to(m, 30, T)
+		for _ = 1, 5 do H.win(m, T) end
+		local v = views.level_button(m, levels)
+		assert_eq(#v.notes, 3)
+		assert_true(v.notes[1].lit and v.notes[2].lit and v.notes[3].lit)
+		assert_true(v.notes[1].unlocked and v.notes[2].unlocked and v.notes[3].unlocked, "every booster is open at level 35")
+		assert_eq(v.streak, 23, "the streak counts from level 12: 12..34")
 	end)
 
 	it("has no tag for easy levels or a missing file", function()
@@ -364,6 +409,50 @@ describe("client.views (meta screens)", function()
 		assert_eq(bare.tabs[1].genre.en, "Lo-fi Café")
 	end)
 
+	it("puts the open jukebox tabs first and keeps the order of the town inside the open ones and inside the dark ones", function()
+		-- a stand-in for the meta (only what views.jukebox reads): the open districts need not be the first ones, a district
+		-- where the player already did something stays open when the one before it is still dark
+		local function district(i, available, complete)
+			return { id = "d" .. i, index = i, name = { en = "District " .. i }, available = available, complete = complete or false,
+				done = complete and 3 or 0, total = 3, unmuted = {} }
+		end
+		local function genre(id, unlock_index, open)
+			return { id = id, group = "modern", name = { en = id }, unlock = "d" .. unlock_index, unlock_index = unlock_index,
+				open = open, songs = { id .. "_a", id .. "_b" } }
+		end
+		local fake = {
+			districts = function()
+				return { district(1, true, true), district(2, false), district(3, true), district(4, false), district(5, true) }
+			end,
+			song = function() return nil end,
+			-- the order of the file is not the order of the town: the tabs are the first district's, then the others'
+			genres = function()
+				return { genre("g1", 1, true), genre("g2", 2, false), genre("g3", 3, true), genre("g4", 1, true), genre("g5", 4, false) }
+			end,
+		}
+		local vm = views.jukebox(fake, nil, nil)
+		local ids, states = {}, {}
+		for i, tab in ipairs(vm.tabs) do ids[i], states[i] = tab.id, tab.state end
+		assert_same(ids, { "d1", "d3", "d5", "g1", "g4", "g3", "d2", "d4", "g2", "g5" })
+		assert_same(states, { "complete", "current", "current", "open", "open", "open", "locked", "locked", "locked", "locked" })
+		-- tab.index is the place in the order of the town (it picks the colour of a district), whatever the place in the row
+		local index = {}
+		for i, tab in ipairs(vm.tabs) do index[i] = tab.index end
+		assert_same(index, { 1, 3, 5, 6, 7, 9, 2, 4, 8, 10 })
+		assert_eq(vm.tabs[2].color, views.district_color(3))
+		-- the rows follow their tab, wherever it stands
+		assert_eq(#vm.songs.g3, 2)
+		assert_true(vm.songs.g3[1].playable)
+		assert_false(vm.songs.g2[1].playable)
+		-- with nothing open but the first district the order of the town is kept as it was
+		local bare = {
+			districts = function() return { district(1, true), district(2, false), district(3, false) } end,
+			song = function() return nil end,
+		}
+		local plain = views.jukebox(bare, nil, nil)
+		assert_same({ plain.tabs[1].id, plain.tabs[2].id, plain.tabs[3].id }, { "d1", "d2", "d3" })
+	end)
+
 	it("says what the card above the level button shows for the district on display", function()
 		local m = H.new()
 		local cv = views.card(m, "cafe")
@@ -450,6 +539,91 @@ describe("client.views (meta screens)", function()
 		assert_eq(views.town_hint(m2, nil), nil)
 	end)
 
+	-- the soft glow of the item the next star buys (ChatGPT review, section 1, row 1)
+	describe("item_glow: which item of the room on display glows", function()
+		it("glows the next item once its stars are in the purse, and not before", function()
+			local m = H.new()
+			assert_eq(m:stars(), 0)
+			assert_eq(views.item_glow(m, "cafe"), nil) -- 0 of 1 stars: the item is only a silhouette
+			H.give(m, "stars", 1)
+			assert_same(views.item_glow(m, "cafe"), { district = "cafe", id = "turntable" })
+			-- the cost counts, not the first star: the lamps cost 1, the piano 2
+			assert_true(m:complete_task("cafe", "turntable"))
+			assert_eq(views.item_glow(m, "cafe"), nil)
+			H.give(m, "stars", 1)
+			assert_same(views.item_glow(m, "cafe"), { district = "cafe", id = "lamps" })
+			assert_true(m:complete_task("cafe", "lamps"))
+			H.give(m, "stars", 1)
+			assert_eq(m:next_task().id, "piano")
+			assert_eq(views.item_glow(m, "cafe"), nil) -- 1 of 2
+			H.give(m, "stars", 1)
+			assert_same(views.item_glow(m, "cafe"), { district = "cafe", id = "piano" })
+		end)
+
+		it("follows the stars both ways: spending them puts the glow out", function()
+			local m = H.new()
+			H.give(m, "stars", 2)
+			assert_same(views.item_glow(m, "cafe"), { district = "cafe", id = "turntable" })
+			assert_true(m:complete_task("cafe", "turntable"))
+			assert_same(views.item_glow(m, "cafe"), { district = "cafe", id = "lamps" }) -- one star is left, the lamps cost one
+			assert_true(m:complete_task("cafe", "lamps"))
+			assert_eq(views.item_glow(m, "cafe"), nil)
+		end)
+
+		it("glows only in the district the item stands in", function()
+			local m = H.new()
+			H.give(m, "stars", 100)
+			for _, t in ipairs(m:district("cafe").tasks) do assert_true(m:complete_task("cafe", t.id)) end
+			-- jazz is being built: its first task is affordable, the finished cafe on display has nothing to light
+			assert_eq(m:next_task().district, "jazz")
+			assert_eq(views.item_glow(m, "cafe"), nil)
+			assert_same(views.item_glow(m, "jazz"), { district = "jazz", id = "stage_light" })
+			-- a district that is not open, or not a district at all, has none either
+			assert_eq(views.item_glow(m, "square"), nil)
+			assert_eq(views.item_glow(m, nil), nil)
+		end)
+
+		it("stays dark while the town is covered or a show runs", function()
+			local m = H.new()
+			H.give(m, "stars", 1)
+			local want = { district = "cafe", id = "turntable" }
+			assert_same(views.item_glow(m, "cafe", {}), want)
+			assert_same(views.item_glow(m, "cafe", { busy = false, covered = false }), want)
+			assert_eq(views.item_glow(m, "cafe", { busy = true }), nil) -- the purchase show (stars fly, the item lights up, a chest opens)
+			assert_eq(views.item_glow(m, "cafe", { covered = true }), nil) -- a window is open, the screen is leaving
+			assert_eq(views.item_glow(m, "cafe", { busy = true, covered = true }), nil)
+		end)
+
+		it("is not shown in the concert look", function()
+			local m = H.new()
+			H.give(m, "stars", 1)
+			assert_true(m:set_view("cafe", "concert"))
+			assert_eq(views.item_glow(m, "cafe"), nil)
+			assert_true(m:set_view("cafe", "day"))
+			assert_same(views.item_glow(m, "cafe"), { district = "cafe", id = "turntable" })
+		end)
+
+		it("has nothing to light in a complete town", function()
+			local m = H.new()
+			for _, d in ipairs(m:districts()) do
+				H.give(m, "stars", 100)
+				for _, t in ipairs(m:district(d.id).tasks) do assert_true(m:complete_task(d.id, t.id)) end
+			end
+			H.give(m, "stars", 100) -- plenty of stars and nothing left to buy
+			assert_eq(m:next_task(), nil)
+			for _, d in ipairs(m:districts()) do assert_eq(views.item_glow(m, d.id), nil) end
+		end)
+
+		it("asks nothing of the meta that changes it", function()
+			local m = H.new()
+			H.give(m, "stars", 1)
+			local rev, stars = m:revision(), m:stars()
+			for _ = 1, 3 do views.item_glow(m, "cafe") end
+			assert_eq(m:revision(), rev)
+			assert_eq(m:stars(), stars)
+		end)
+	end)
+
 	it("reads the regeneration rule and the time to the next life from the config", function()
 		assert_eq(views.regen_minutes(config), 20)
 		assert_eq(views.regen_minutes(nil), 20)
@@ -498,6 +672,63 @@ describe("client.views (meta screens)", function()
 		local ids = {}
 		for _, b in ipairs(starter.boosters) do ids[#ids + 1] = b.id end
 		assert_same(ids, { "stick", "riff", "sub" })
+	end)
+
+	it("lists the shop packs in the order they open, not in the catalogue's order", function()
+		local list = views.shop_boosters(H.new())
+		local ids, lvls = {}, {}
+		for i, p in ipairs(list) do ids[i], lvls[i] = p.id, p.unlock_level end
+		-- the catalogue (meta/config.lua) lists stick, row_light, col_light, remix, swap, riff, sub, disco
+		assert_same(ids, { "stick", "riff", "row_light", "sub", "col_light", "swap", "disco", "remix" })
+		assert_same(lvls, { 8, 12, 14, 16, 18, 21, 22, 25 })
+		for _, p in ipairs(list) do
+			assert_eq(p.size, config.pack_size)
+			assert_eq(p.icon, views.booster_icon(p.id))
+		end
+	end)
+
+	it("shows every open pack and ONE closed pack, the nearest, and counts the others", function()
+		local function shelf(level)
+			local m = H.new()
+			H.advance_to(m, level, T)
+			local shown, later = views.shop_shelf(views.shop_boosters(m))
+			local ids = {}
+			for i, p in ipairs(shown) do ids[i] = p.id end
+			return ids, later, shown
+		end
+		local ids, later, shown = shelf(1) -- a new player: nothing is open, the drumstick (8) is the one lock
+		assert_same(ids, { "stick" })
+		assert_eq(later, 7)
+		assert_false(shown[1].unlocked)
+		ids, later = shelf(8) -- the drumstick opens at 8 itself: the next lock is the Riff (12), not the Row spotlight (14)
+		assert_same(ids, { "stick", "riff" })
+		assert_eq(later, 6)
+		ids, later = shelf(14)
+		assert_same(ids, { "stick", "riff", "row_light", "sub" })
+		assert_eq(later, 4)
+		ids, later = shelf(22) -- the last pack is the one lock: nothing is left out
+		assert_same(ids, { "stick", "riff", "row_light", "sub", "col_light", "swap", "disco", "remix" })
+		assert_eq(later, 0)
+		ids, later, shown = shelf(25)
+		assert_eq(#ids, 8)
+		assert_eq(later, 0)
+		for _, p in ipairs(shown) do assert_true(p.unlocked, p.id) end
+	end)
+
+	it("puts the closed pack that opens first at the end of the shelf, whatever the order of the list", function()
+		local function pack(id, unlocked, level) return { id = id, unlocked = unlocked, unlock_level = level } end
+		local shown, later = views.shop_shelf({ pack("a", false, 30), pack("b", true, 5), pack("c", false, 12),
+			pack("d", true, 1), pack("e", false, 12) })
+		local ids = {}
+		for i, p in ipairs(shown) do ids[i] = p.id end
+		assert_same(ids, { "b", "d", "c" }) -- the open ones in the list's order, then the first of the two locks of level 12
+		assert_eq(later, 2)
+		shown, later = views.shop_shelf({})
+		assert_eq(#shown, 0)
+		assert_eq(later, 0)
+		shown, later = views.shop_shelf({ pack("x", true, 1), pack("y", true, 2) })
+		assert_eq(#shown, 2)
+		assert_eq(later, 0)
 	end)
 end)
 

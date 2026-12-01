@@ -10,10 +10,13 @@
 --   views.card(meta, viewing)                --> what the card above the level button shows
 --   views.browse(meta, viewing)              --> the open districts the player can page through
 --   views.town_hint(meta, task)              --> the hint to show over the town | nil
---   views.level_button(meta, levels)         --> {level, tag, notes, all_done}
+--   views.item_glow(meta, viewing, state)    --> the item of the room on display that glows (the next star buys it) | nil
+--   views.level_button(meta, levels)         --> {level, difficulty, tag, notes, streak, streak_active, all_done}
+--                                                notes is empty until the streak counts (level 12)
 --   views.start(meta, n, info, now, levels, free_up_to) --> the start window of level n
 --   views.start_boosters(meta, level)        --> the three pre-level slots
---   views.shop_boosters(meta)                --> every booster pack
+--   views.shop_boosters(meta)                --> every booster pack, by the level it opens at
+--   views.shop_shelf(packs)                  --> the open packs and the nearest closed one, how many are left out
 --   views.shop_products(products, available) --> coin packs of the store
 --   views.refill(meta, now)                  --> the refill button
 --   views.jukebox(meta, districts_by_id, genres_by_id) --> the genre tabs and the songs of each
@@ -174,16 +177,38 @@ function M.town_hint(meta, task)
 	return { id = M.HINT_TASK, target = "task", text = { key = "tutorial.town" } }
 end
 
+-- The item of the room on display that glows: the grey silhouette the next star buys, once the stars suffice for it
+-- (the card's gold price chip says the same in words). Returns {district, id} or nil. It glows only in the district it
+-- stands in: another district on display (the player paged back) shows its own items and none of them is the
+-- next one. Never in the concert look (the room has its own light show), when the town is complete, or while the town is
+-- covered: state.busy = a show runs (the stars are flying, the item is being built, a chest opens), state.covered = a
+-- window is open or the screen is leaving. The screen asks every frame (screens/town/town.gui_script sync_glow).
+function M.item_glow(meta, viewing, state)
+	state = state or {}
+	if state.busy or state.covered then return nil end
+	local task = M.task(meta)
+	if not task or not task.affordable or task.district ~= viewing then return nil end
+	if meta:view(task.district) ~= "day" then return nil end
+	return { district = task.district, id = task.id }
+end
+
 -- The green "Level N" button: {level, difficulty, tag (i18n key or nil),
--- notes = {{lit, booster, unlocked}} (the hit streak), streak_active,
+-- notes = {{lit, booster, unlocked}} (the hit streak), streak (wins in a row), streak_active,
 -- all_done}. levels = client/levels.lua (or anything with difficulty(n)
 -- and tag(difficulty)).
+--
+-- The three notes belong to a hit streak that counts: from level 12 on (`streak_active`, the same flag that makes the
+-- start window show its streak line). Before that no streak exists, `notes` is EMPTY and the button is only its label
+-- (three pale notes with nothing to count read as a separate counter: review of the first minutes, section 1). From
+-- level 12 the three notes are there, lit as many as there are wins in a row.
 function M.level_button(meta, levels)
 	local n = meta:level_to_play()
 	local streak = meta:streak()
 	local notes = {}
-	for i, s in ipairs(streak.slots or {}) do
-		notes[i] = { lit = s.lit and true or false, booster = s.booster, unlocked = s.unlocked and true or false }
+	if streak.active then
+		for i, s in ipairs(streak.slots or {}) do
+			notes[i] = { lit = s.lit and true or false, booster = s.booster, unlocked = s.unlocked and true or false }
+		end
 	end
 	if not n then
 		return { all_done = true, notes = notes, streak_active = streak.active }
@@ -265,8 +290,9 @@ function M.start(meta, n, info, now, levels, free_up_to)
 	}
 end
 
--- Every booster pack of the shop: {id, icon, kind, count, unlocked,
--- unlock_level, price, size, affordable}.
+-- Every booster pack of the shop, in the order they open (by unlock level; the catalogue's own order is the one of
+-- the inventory and means nothing to a player): {id, icon, kind, count, unlocked, unlock_level, price, size,
+-- affordable}.
 function M.shop_boosters(meta)
 	local coins = meta:coins()
 	local out = {}
@@ -277,7 +303,31 @@ function M.shop_boosters(meta)
 			price = b.pack_price, size = b.pack_size, affordable = coins >= b.pack_price,
 		}
 	end
+	-- table.sort is not stable: two packs of one level keep the catalogue's order through their position
+	local at = {}
+	for i, b in ipairs(out) do at[b] = i end
+	table.sort(out, function(a, b)
+		if a.unlock_level ~= b.unlock_level then return a.unlock_level < b.unlock_level end
+		return at[a] < at[b]
+	end)
 	return out
+end
+
+-- What the shop window shows of those packs: every open pack, then ONE closed pack, the one that opens first (a new
+-- player meets a single lock, not a wall of eight); the other closed packs are only counted. Returns the packs to
+-- draw (the closed one is always the last) and how many closed packs were left out.
+function M.shop_shelf(packs)
+	local shown, near, closed = {}, nil, 0
+	for _, b in ipairs(packs) do
+		if b.unlocked then
+			shown[#shown + 1] = b
+		else
+			closed = closed + 1
+			if near == nil or b.unlock_level < near.unlock_level then near = b end
+		end
+	end
+	if near then shown[#shown + 1] = near end
+	return shown, math.max(0, closed - 1)
 end
 
 -- Coin packs of the store for the shop: {id, name (i18n key), price (store
@@ -314,9 +364,14 @@ function M.refill(meta, now)
 	return { price = o.price, available = o.available, affordable = o.affordable, reason = o.reason }
 end
 
--- The jukebox: one genre per district (a tab) and the songs of each.
+-- The jukebox: one genre per district (a tab) and the songs of each, then the genres that are not districts.
 --   {tabs = {{id, index, genre = {en, ru}, name, color, state, count, prev_name, playing}},
 --    songs = {[district id] = {row, ...}}, chosen = the picked song id | nil}
+-- The tabs come OPEN FIRST: every tab that is not locked, then the locked ones; inside each of the two groups the
+-- order of the town stays (the districts, then the other genres in the order the districts open them). The window
+-- shows the row three tabs at a time: a player who has just begun gets the four tabs that play on the first two
+-- pages, not behind fourteen dark ones. tab.index is the place of a tab in the order of the town (a district's own
+-- number, which also picks its colour), not its place in the row: the row is the order of `tabs`.
 -- tab.state / row.state: "complete" (the finished district: its theme plays the full song, every stem + party),
 -- "current" (the district being built: its theme plays the stems built so far), "locked" (not open yet:
 -- a dark silhouette with what opens it). tab.playing: the picked song is in this genre.
@@ -367,8 +422,8 @@ function M.jukebox(meta, districts_by_id, genres_by_id)
 	-- the genres that are not districts (content/genres.json): classical, traditional, modern; a row per song and
 	-- no layered theme. state "open" | "locked" (the district that opens it is not available yet).
 	-- in the order the town opens them: the genres of the first district first (classical, folk, ambient), then the
-	-- second district's, and so on, so the open tabs sit together and the locked ones follow; inside a district the
-	-- file order of content/genres.json stays
+	-- second district's, and so on; inside a district the file order of content/genres.json stays (the open-first
+	-- split at the end moves the open ones in front of the dark districts)
 	local genres = {}
 	for i, g in ipairs(meta.genres and meta:genres() or {}) do genres[i] = { g = g, i = i } end
 	table.sort(genres, function(a, b)
@@ -397,7 +452,15 @@ function M.jukebox(meta, districts_by_id, genres_by_id)
 			prev_name = prev_name, playing = playing, group = g.group, icon = "ui/genres/" .. g.id,
 		}
 	end
-	return { tabs = tabs, songs = songs, chosen = chosen }
+	-- the open tabs first, the locked ones after them: a stable split (table.sort is not stable), so the order of the
+	-- town stays inside each group
+	local ordered, dark = {}, {}
+	for _, tab in ipairs(tabs) do
+		local group = tab.state == "locked" and dark or ordered
+		group[#group + 1] = tab
+	end
+	for _, tab in ipairs(dark) do ordered[#ordered + 1] = tab end
+	return { tabs = ordered, songs = songs, chosen = chosen }
 end
 
 -- "k/n layers" of the district being built (or the last one).

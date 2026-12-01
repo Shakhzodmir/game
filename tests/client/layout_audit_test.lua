@@ -1,6 +1,7 @@
 -- The text layout audit (tests/client/layout_audit.lua) over every window and screen of the game, in every
 -- language, in the window shapes the game meets and with the worst numbers and names: no text sticks out of
--- its button, card, pill or window, none is smaller than 15 px, none lies over another one.
+-- its button, card, pill or window, none is smaller than 15 px, none lies over another one, and a small caption in the
+-- soft colour keeps 4.5:1 against the plate it is printed on.
 -- New texts and windows get caught here: add a case to CASES / LEVEL_CASES for a new window.
 
 local H = require("tests.client.meta_gui_helper")
@@ -28,6 +29,12 @@ local SETUPS = {
 		H.win(app, 20)
 		c.E.clock = c.E.clock + 3 * 3600
 		for _ = 1, 5 do assert(require("client.flow").debug_lose()) end
+		app.commit("test")
+	end,
+	somelives = function(app, c) -- two lives lost: the "3/5" pill, the refill button and its hint
+		H.win(app, 20)
+		c.E.clock = c.E.clock + 3 * 3600
+		for _ = 1, 2 do assert(require("client.flow").debug_lose()) end
 		app.commit("test")
 	end,
 	infinite = function(app) H.win(app, 30); app.meta:grant({ infinite_minutes = 90 }, "test", app.now()); app.commit("test") end,
@@ -136,8 +143,9 @@ end
 -- town windows: {name, params, setup name}
 local CASES = {
 	{ "start" }, { "start", nil, "rich" }, { "start", nil, "nolives" }, { "start", nil, "late" }, { "start", nil, "fresh" },
-	{ "lives" }, { "lives", nil, "rich" }, { "lives", nil, "nolives" }, { "lives", nil, "infinite" },
+	{ "lives" }, { "lives", nil, "rich" }, { "lives", nil, "fresh" }, { "lives", nil, "somelives" }, { "lives", nil, "nolives" }, { "lives", nil, "infinite" },
 	{ "shop", { tab = "boosters" } }, { "shop", { tab = "boosters" }, "rich" }, { "shop", { tab = "boosters" }, "late" },
+	{ "shop", { tab = "boosters" }, "fresh" }, -- a new player: one closed pack beside the lives card, the line "N more" under both
 	{ "shop", { tab = "coins" } }, { "shop", { tab = "coins" }, "rich" }, { "shop", { tab = "coins" }, "nolives" },
 	{ "settings" }, { "settings", nil, "fresh" },
 	{ "account", nil, "acct_guest" }, { "account", { mode = "choice" }, "acct_guest" }, { "account", nil, "acct_id" }, { "account", nil, "acct_id_nomail" },
@@ -189,6 +197,31 @@ describe("text layout audit: town windows", function()
 	end)
 end)
 
+-- The widest town line of the language in use, by measurement: over every task of content/districts.json (and, for "need", every
+-- number of stars the town can ask, 1-7: the plural word changes the width) the one whose line is the longest on one line, as
+-- the results window draws it. Returns the name table of that task and the number (0 for "ready").
+local function widest_town_task(kind)
+	local json = require("tools.lib.json")
+	local advances = require("tests.client.font_advances")
+	local font = i18n.language() == "ko" and "button_ko" or "button"
+	assert_true(advances[font] ~= nil, "no font advances for " .. font)
+	local f = assert(io.open("content/districts.json", "r"))
+	local data = json.decode(f:read("*a"))
+	f:close()
+	local best, best_w, best_n
+	for _, d in ipairs(data.districts) do
+		for _, t in ipairs(d.tasks) do
+			for n = (kind == "need" and 1 or 0), (kind == "need" and 7 or 0) do
+				local item = i18n.name(t.name)
+				local text = kind == "need" and i18n.t("win.town_need", { n = n, item = item }) or i18n.t("win.town_ready", { item = item })
+				local _, w = A.wrap(font, text, 1e9)
+				if not best_w or w > best_w then best, best_w, best_n = t.name, w, n end
+			end
+		end
+	end
+	return best, best_n
+end
+
 -- level windows: opened on the level screen
 local function open_level(c, name, extra)
 	local l = c.hud.self.l
@@ -216,6 +249,16 @@ local function open_level(c, name, extra)
 		end
 		local view = lw.result(meta, res, { score = extra == "concert" and 21000 or 99999999, moves_at_win = 99, stars = 3 }, c.app.now())
 		if extra == "concert" then assert_true(view.scale ~= nil and view.concert, "the audit must draw the score scale and the super stars") end
+		-- the town line: the other cases have what the meta says (a first win, "You can buy" in green, the buttons swapped); these
+		-- two have the widest line of the language by measurement (the longest name, and for "need" the number whose plural word is
+		-- the widest: «Флажки папель-пикадо» with 2 stars is the longest of the Russian lines, longer than the ranch washboard,
+		-- which tests/client/result_town_test.lua puts in the busiest window), and with the first task bought (the usual buttons,
+		-- the line in green)
+		if extra == "need" or extra == "bought" then
+			local kind = extra == "need" and "need" or "ready"
+			local name, n = widest_town_task(kind)
+			view.town = { kind = kind, name = name, need = n, cost = 7, first = false, district = "cafe", task = "sign" }
+		end
 		local refund
 		if extra ~= "norefund" then
 			refund = {}
@@ -230,7 +273,7 @@ end
 
 local LEVEL_CASES = {
 	{ "pause" }, { "moves" }, { "defeat" }, { "defeat", "nolives" },
-	{ "result", "four" }, { "result", "norefund" }, { "result", "concert" },
+	{ "result", "four" }, { "result", "norefund" }, { "result", "concert" }, { "result", "need" }, { "result", "bought" },
 	{ "booster_buy", "first" }, { "booster_buy", "last" }, { "shop" },
 }
 
@@ -250,8 +293,10 @@ end)
 
 describe("text layout audit: screens", function()
 	it("keeps the texts of the town screen apart and inside their plates", function()
-		-- plain / rich: the district being built on display; back / back_left: another district is on display and the card
-		-- at the bottom leads to the one being built (the longest district name of the first five, after it or before it)
+		-- plain / rich: the district being built on display (level 14: a streak of 2, the three notes beside the label; the rich
+		-- late game); back / back_left: another district is on display and the card at the bottom leads to the one being built
+		-- (the longest district name of the first five, after it or before it); fresh / eleven: a new player (level 1) and level 11
+		-- (the widest label before the streak counts): no notes, the label alone and centred on the button
 		local setups = {
 			plain = function(app) H.win(app, 13) end,
 			rich = rich,
@@ -261,6 +306,8 @@ describe("text layout audit: screens", function()
 				H.build_tasks(app, "cafe")
 				table.remove(app.meta.s.town.cafe.done)
 			end,
+			fresh = function() end,
+			eleven = function(app) H.win(app, 10) end,
 		}
 		local bad = run_cases("town screen", SIZES, LANGS, function(lang, w, case, report)
 			H.with_town({ language = lang, window = w, setup = function(app) setups[case](app) end }, function(c)
@@ -276,7 +323,7 @@ describe("text layout audit: screens", function()
 				end
 				report(case, A.check(c))
 			end)
-		end, { "plain", "rich", "back", "back_left" })
+		end, { "plain", "rich", "back", "back_left", "fresh", "eleven" })
 		fail_on(bad, "town screen texts")
 	end)
 
@@ -310,6 +357,36 @@ describe("text layout audit: the tool itself", function()
 			victim.text = victim.text .. " WWWWWWWWWWWWWWWWWWWWWWWWWWWW"
 			local list = A.check(c, { window = true })
 			assert_true(#list >= 1, "the audit did not see the long text")
+		end)
+	end)
+
+	it("measures the WCAG contrast of two colours", function()
+		assert_near(A.contrast(1, 1, 1, 0, 0, 0), 21, 1e-9)
+		assert_near(A.contrast(0, 0, 0, 1, 1, 1), 21, 1e-9)
+		assert_near(A.contrast(0.3, 0.2, 0.4, 0.3, 0.2, 0.4), 1, 1e-9)
+		-- the producer's two inks on white: the main text 12.6:1, the soft caption at least 4.5:1 on every plate of the game
+		assert_near(A.contrast(0x3D / 255, 0x28 / 255, 0x5D / 255, 1, 1, 1), 12.65, 0.01)
+	end)
+
+	it("sees a soft caption on a plate that is too dark for it", function()
+		H.with_town({ language = "en", setup = function(app) H.win(app, 13) end }, function(c)
+			c.app.open_popup("settings")
+			c.run(0.6)
+			assert_same(A.check(c, { window = true }), {})
+			local soft = require("client.ui").color("text_soft")
+			local victim
+			for _, r in ipairs(A.texts(c, { window = true })) do
+				local col = r.node.color
+				if not victim and math.abs(col.x - soft.x) < 0.004 and math.abs(col.y - soft.y) < 0.004 and math.abs(col.z - soft.z) < 0.004 then
+					victim = r.node
+				end
+			end
+			assert_true(victim ~= nil, "the settings window has a soft caption")
+			-- the plate under it as dark as a purple button: no contrast left
+			victim.parent.color = vmath.vector4(0.42, 0.2, 0.8, 1)
+			local list = A.check(c, { window = true, skip_overlap = true })
+			assert_true(#list >= 1, "the audit did not see the dark plate")
+			assert_true(list[1]:find("soft caption", 1, true) ~= nil, list[1])
 		end)
 	end)
 
@@ -350,5 +427,123 @@ describe("text layout audit: overlay", function()
 			end)
 		end, keys)
 		fail_on(bad, "toast texts")
+	end)
+end)
+
+-- The hint of a goal tile (screens/level/hud.lua): one line in a pill under the goals panel. Every kind of goal the levels have,
+-- in every language, must read at 18 px or more, inside its pill, and the pill must stay inside the window, off the cells of the
+-- board (level 185 is the tallest board: its cells start 44 px under the bottom of the panel's node, and the pill, which hangs from
+-- 6 px above that edge, clears them by 4 px at the design size) and off the counters of the panel.
+describe("text layout audit: goal hints", function()
+	local level_hud = require("client.level_hud")
+	local link = require("client.level_link")
+	local json = require("tools.lib.json")
+	local MIN_PX = 18
+
+	local function hud(c) return c.hud.self.l.hud end
+
+	-- shows the hint of tile k and measures the texts of the pill: the problems, the rows
+	local function show(c, k)
+		local t = c.app.ui.level.targets["goal" .. k]
+		assert_true(t ~= nil, "no tap target for goal " .. k)
+		c.tap(t.x, t.y)
+		c.step(3)
+		local root = hud(c).hint_node
+		assert_true(root ~= nil, "the tap showed no hint")
+		return A.check(c, { root = root }), A.texts(c, { root = root })
+	end
+
+	it("keeps the line of every kind of goal inside its pill and readable, in every language", function()
+		local first, order = G.first_goal_levels()
+		local bad = {}
+		for _, lang in ipairs(LANGS) do
+			for _, what in ipairs(order) do
+				local n, k = first[what][1], first[what][2]
+				G.with_level({ level = n, attempt = false, language = lang }, function(c)
+					c.run(0.8)
+					local problems, rows = show(c, k)
+					for _, m in ipairs(problems) do bad[#bad + 1] = string.format("level %d %s %s: %s", n, what, lang, m) end
+					if #rows ~= 1 then bad[#bad + 1] = string.format("level %d %s %s: %d texts in the pill", n, what, lang, #rows) end
+					for _, r in ipairs(rows) do
+						if r.font_px < MIN_PX - 0.01 then
+							bad[#bad + 1] = string.format("level %d %s %s: '%s' is only %.1f px tall", n, what, lang, r.text, r.font_px)
+						end
+						if r.lines ~= 1 then bad[#bad + 1] = string.format("level %d %s %s: the line wraps", n, what, lang) end
+					end
+				end)
+			end
+		end
+		fail_on(bad, "goal hint texts")
+	end)
+
+	it("says a goal that is done, and a colour goal with the biggest number, at a readable size too", function()
+		local bus = require("client.bus")
+		local bad = {}
+		for _, lang in ipairs(LANGS) do
+			G.with_level({ level = 178, attempt = false, language = lang }, function(c)
+				c.run(0.8)
+				bus.publish("level_goal", { index = 1, left = 0 })
+				c.step(3)
+				local problems, rows = show(c, 1)
+				for _, m in ipairs(problems) do bad[#bad + 1] = lang .. " done: " .. m end
+				if #rows ~= 1 then bad[#bad + 1] = string.format("%s done: %d texts in the pill", lang, #rows) end
+				for _, r in ipairs(rows) do
+					if r.font_px < MIN_PX - 0.01 then bad[#bad + 1] = string.format("%s done: '%s' is only %.1f px", lang, r.text, r.font_px) end
+				end
+			end)
+			-- the longest name of a piece with a number far longer than any level asks for today (110 at most, level 40): four
+			-- digits (a counter only goes down, so the number comes from the level text: level 190 with three goals of 1234)
+			local file = assert(io.open("content/levels/level_0190.json", "r"))
+			local text = json.decode(file:read("*a"))
+			file:close()
+			for _, goal in ipairs(text.goals) do goal.count = 1234 end
+			G.with_level({ level = 190, attempt = false, language = lang, level_text = json.encode(text) }, function(c)
+				c.run(0.8)
+				for k = 1, 3 do
+					local problems, rows = show(c, k)
+					for _, m in ipairs(problems) do bad[#bad + 1] = string.format("%s 190/%d: %s", lang, k, m) end
+					if #rows ~= 1 or not string.find(rows[1] and rows[1].text or "", "1234", 1, true) then
+						bad[#bad + 1] = string.format("%s 190/%d: the line does not say 1234 (the number this test is about)", lang, k)
+					end
+					for _, r in ipairs(rows) do
+						if r.font_px < MIN_PX - 0.01 then bad[#bad + 1] = string.format("%s 190/%d: '%s' is only %.1f px", lang, k, r.text, r.font_px) end
+					end
+				end
+			end)
+		end
+		fail_on(bad, "goal hint texts")
+	end)
+
+	it("keeps the pill inside every window shape, off the cells and the counters, under the tile it explains", function()
+		local bad = {}
+		-- 185: the tallest board (7x11, its cells 44 px under the panel's node); 60: three goals; 178: two goals on a shaped 9x9 board
+		for _, lang in ipairs(LANGS) do
+			for _, w in ipairs(SIZES) do
+				for _, level in ipairs({ 185, 60, 178 }) do
+					G.with_level({ level = level, attempt = false, language = lang, window = w }, function(c)
+						c.run(0.8)
+						local goals = #c.app.ui.level.goals
+						for k = 1, goals do
+							local what = string.format("level %d %s %dx%d tile %d", level, lang, w[1], w[2], k)
+							local problems, rows = show(c, k)
+							for _, m in ipairs(problems) do bad[#bad + 1] = what .. ": " .. m end
+							for _, r in ipairs(rows) do
+								if r.font_px < MIN_PX - 0.01 then bad[#bad + 1] = string.format("%s: '%s' is only %.1f px", what, r.text, r.font_px) end
+							end
+							local h = hud(c)
+							local r, b = h.hint_rect, link.board_rect()
+							if r.y0 < b.y1 + 0.5 then bad[#bad + 1] = string.format("%s: the pill (bottom %.1f) covers the cells (top %.1f)", what, r.y0, b.y1) end
+							if r.x0 < h.l.safe.x0 - 0.5 or r.x1 > h.l.safe.x1 + 0.5 then bad[#bad + 1] = what .. ": the pill is outside the window" end
+							if r.y1 + level_hud.GOAL_HINT_NOTCH > h.l.goals.y0 + level_hud.GOAL_PANEL_EDGE + 0.5 then
+								bad[#bad + 1] = what .. ": the pointer is over the counters"
+							end
+							local x = h:goal_pos(k)
+							if math.abs(r.tail_x - x) > 0.5 then bad[#bad + 1] = string.format("%s: the pointer (%.1f) is not under the tile (%.1f)", what, r.tail_x, x) end
+						end
+					end)
+				end
+			end
+		end
+		fail_on(bad, "goal hint places")
 	end)
 end)

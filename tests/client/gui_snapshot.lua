@@ -6,7 +6,9 @@
 --   python3 tests/client/gui_snapshot.py <out.json> <out.png> [scale = 0.75]
 --
 -- Run from the repository root. Scenarios:
---   town            a fresh save: the first task, "Level 1", the navigation
+--   town            a fresh save: the first task, "Level 1", the navigation (four tabs: no server, so no Band and Chart)
+--   town_social     the same with a (mock) server connected: Band and Chart are back, the songbook has its small button
+--   town_song       a finished song waits: the pink dot on the songbook tab
 --   town_ready      one star in the purse: the task card pulses
 --   town_streak     level 14 with a hit streak (notes lit, Hard / Super Hard tag when the level has it)
 --   town_concert    the same district in its concert look
@@ -15,10 +17,13 @@
 --   start_streak    level 14, a streak of two (free boosters), stock in the purse
 --   lives_full / lives_empty / lives_infinite
 --   shop_boosters / shop_coins / shop_coins_debug (a debug build: test purchases and the video gift)
+--   shop_boosters_new / shop_boosters_mid / shop_boosters_late   the boosters shelf of a new player, of level 14, of level 22
+--   shop_boosters_wins_<n>   the shelf after n won levels (shop_boosters_wins_8: the drumstick open, the Riff the one lock)
 --   settings / confirm (the reset question)
 --   jukebox         one finished district: the genre tabs, its theme and songs, nothing picked
 --   jukebox_pick    a finished district, a song of the next genre picked (now playing, the way home lit)
 --   jukebox_locked  the tab of a genre that is not open yet: dark silhouettes and what opens it
+--   jukebox_new / jukebox_new_page2   a new player: the row of tabs, page 1 (the open tabs come first) and page 2
 --   chest_level / chest_level_open / chest_district / gift / gift_open
 --   concert         the district concert
 --   chart / chart_climb / chart_signin / profile   the chart (120 players, my row pinned; the climb; no account; the name picker)
@@ -91,6 +96,19 @@ function S.town_streak()
 	win(2)
 	app.commit("snapshot")
 end
+-- the navigation when a server is connected: Band and Chart come back (five tabs, the songbook keeps its small button)
+function S.town_social()
+	require("client.services.social").set_provider(require("client.services.social_mock").new())
+	main.self.t.dirty_ui = true
+end
+-- a finished song waits to be looked at: the pink dot sits on the songbook tab (the town would offer the song by
+-- itself and open the notebook over it: it is told it did)
+function S.town_song()
+	for _ = 1, 20 do assert(flow.debug_win(3, false, true)) end
+	rewards.clear()
+	main.self.t.offered_song = app.meta:songbook_pending()
+	app.commit("snapshot")
+end
 function S.town_concert()
 	require("client.bus").publish("meta_qa", { action = "view", view = "concert" }) -- as the QA command does
 end
@@ -128,6 +146,17 @@ function S.shop_boosters()
 	win(25)
 	popup(main, "shop", { tab = "boosters" })
 end
+-- the shop shelf at three stages: a new player (one lock and "N more later"), level 14 (three open, one lock, four
+-- more later), level 22 (seven open, the last lock, nothing more to say)
+function S.shop_boosters_new() popup(main, "shop", { tab = "boosters" }) end
+function S.shop_boosters_mid()
+	win(13)
+	popup(main, "shop", { tab = "boosters" })
+end
+function S.shop_boosters_late()
+	win(21)
+	popup(main, "shop", { tab = "boosters" })
+end
 function S.shop_coins() popup(main, "shop", { tab = "coins" }) end
 function S.shop_coins_debug() popup(main, "shop", { tab = "coins" }) end -- a debug build: test purchases, the video gift
 function S.settings() popup(main, "settings") end
@@ -149,8 +178,26 @@ end
 function S.jukebox_locked()
 	done_tasks_of_cafe()
 	popup(main, "jukebox")
+	-- the open tabs come first: turn the row to the page that holds the dark tab of the square
+	for _ = 1, app.ui.jukebox.tab_pages do
+		if app.ui.popup_targets.tab_square then break end
+		local turn = app.ui.popup_targets.tabs_next
+		E.tap(turn.x, turn.y)
+		E.step(5)
+	end
 	local tab = app.ui.popup_targets.tab_square
 	E.tap(tab.x, tab.y)
+	E.step(20)
+end
+function S.jukebox_new()
+	-- a new player: the open tabs come first (Lo-fi, Classical, Folk on page 1)
+	popup(main, "jukebox")
+end
+function S.jukebox_new_page2()
+	-- the fourth open tab, then the dark ones
+	popup(main, "jukebox")
+	local turn = app.ui.popup_targets.tabs_next
+	E.tap(turn.x, turn.y)
 	E.step(20)
 end
 function S.chest_level() popup(main, "chest", { kind = "level", level_id = 10, chest = { coins = 60, boosters = { "stick" }, infinite_minutes = 15 } }) end
@@ -249,6 +296,14 @@ function S.splash()
 	scene_paths = { "/screens/splash/splash.gui", "/main/overlay.gui" }
 end
 
+-- shop_boosters_wins_<n>: the boosters shelf after n won levels (any stage of the shelf, not just the three above)
+local wins = string.match(scenario, "^shop_boosters_wins_(%d+)$")
+if wins and not S[scenario] then
+	S[scenario] = function()
+		win(tonumber(wins))
+		popup(main, "shop", { tab = "boosters" })
+	end
+end
 local fn = S[scenario]
 if not fn then
 	print("unknown scenario " .. scenario)

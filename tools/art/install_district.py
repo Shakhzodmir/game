@@ -150,7 +150,7 @@ ROOMS = {
         ("taiko", 135, 752, 190),
         ("festival_tent", 600, 728, 200),
         ("steel_pan", 458, 766, 150),
-        ("flag_garland", 360, 470, 500),
+        ("flag_garland", 360, 470, 456),  # at most 720 - 2 x AURA.reach (260): its glow stays inside the room
         ("accordion", 285, 775, 130),
         ("shell_stage", 360, 634, 240),
     ]),

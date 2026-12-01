@@ -82,6 +82,10 @@ local S = {
 	["hud.pick_col"] = { en = "Pick a column", ru = "Выбери колонку" },
 	["hud.hard"] = { en = "Hard", ru = "Сложный" },
 	["hud.super_hard"] = { en = "Super Hard", ru = "Суперсложный" },
+	-- a tap on a goal tile of the level HUD explains it (screens/level/hud.lua): the colour goals say what and how many are
+	-- left (no noun after the number, so no plural forms), the element goals say the line of their tutorial (tutorial.*)
+	["goal.collect"] = { en = "{name}: collect {n} more", ru = "{name}: собери ещё {n}" },
+	["goal.done"] = { en = "This goal is done!", ru = "Эта цель выполнена!" },
 	["praise.1"] = { en = "Juicy!", ru = "Сочно!" },
 	["praise.2"] = { en = "Hit!", ru = "Хит!" },
 	["praise.3"] = { en = "Drive!", ru = "Драйв!" },
@@ -351,6 +355,13 @@ local S = {
 	["win.super_have"] = { en = "Super stars: {n}", ru = "Суперзвёзды: {n}" },
 	["win.all_done"] = { en = "More levels coming soon!", ru = "Скоро новые уровни!" },
 	["win.refund"] = { en = "Returned to you: {names}", ru = "Возвращено тебе: {names}" },
+	-- the line about the next task of the town over the buttons: how many stars are still missing, or that the ones in the
+	-- purse are enough ({item} is the name the task card of the town shows; one line, so the names stay short in the texts)
+	["win.town_need"] = {
+		en = { one = "{n} more star to “{item}”", other = "{n} more stars to “{item}”" },
+		ru = { one = "Ещё {n} звезда до «{item}»", few = "Ещё {n} звезды до «{item}»", many = "Ещё {n} звёзд до «{item}»" },
+	},
+	["win.town_ready"] = { en = "You can buy “{item}”", ru = "Можно купить «{item}»" },
 
 	-- tutorial -----------------------------------------------------------------------------------------------------
 	-- Two lines at most in the bubble (screens/level/tutorial_view.lua): a third one runs under its Skip tab.
@@ -735,6 +746,7 @@ local S = {
 	["nav.chart"] = { en = "Chart", ru = "Чарт" },
 	["nav.jukebox"] = { en = "Jukebox", ru = "Автомат" },
 	["nav.soon"] = { en = "Soon", ru = "Скоро" },
+	["nav.notebook"] = { en = "Songbook", ru = "Блокнот" }, -- the tab that stands where Band and Chart are not shown (en as the window's title)
 	-- (the bubble over the very first task of the town: it promises the first music, two lines at most)
 	["tutorial.town"] = {
 		en = "Buy the first layer: the town will play music!",
@@ -832,6 +844,11 @@ local S = {
 	["shop.gift_unavailable"] = { en = "No videos in the web demo", ru = "В веб-демо нет видео" },
 	["shop.lives_full"] = { en = "Lives are full", ru = "Жизни полные" },
 	["shop.infinite_on"] = { en = "Unlimited lives are on", ru = "Жизни бесконечны" },
+	-- under the one closed pack the booster shelf shows: how many more are still hidden (n = their number)
+	["shop.more_later"] = {
+		en = { one = "{n} more will unlock later", other = "{n} more will unlock later" },
+		ru = { one = "Ещё {n} откроется позже", few = "Ещё {n} откроются позже", many = "Ещё {n} откроются позже" },
+	},
 
 	-- settings ---------------------------------------------------------------------------------------------------------
 	["settings.account_guest"] = { en = "Guest", ru = "Гость" },
