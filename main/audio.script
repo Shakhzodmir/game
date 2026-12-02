@@ -146,7 +146,14 @@ end
 local function release_old(self)
 	local o = self.old
 	if not o then return end
-	for i = 1, #o.ids do sound.stop(comp(self, o.ids[i])) end
+	for i = 1, #o.ids do
+		local url = comp(self, o.ids[i])
+		sound.stop(url)
+		-- the fade left the component at its last, nearly silent gain and the engine keeps it for the next start of the
+		-- sound: the same track started again (a theme after a song and back, the town music after a stop) sounded
+		-- about 30 times quieter (measured in the web build: rms 0.002 against 0.09)
+		sound.set_gain(url, 1)
+	end
 	self.old = nil
 	self.overlap = 0
 end

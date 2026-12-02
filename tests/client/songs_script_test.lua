@@ -119,6 +119,41 @@ describe("main/audio.script plays the jukebox songs", function()
 		end)
 	end)
 
+	it("leaves no quiet component behind: a track that faded out is back at full gain for its next start", function()
+		-- the engine keeps the last gain set on a component for its next start: the fade ends a hair above silence, so
+		-- the same track started again was about 30 times quieter (measured in the web build: rms 0.002 against 0.09)
+		with_audio(function(E, a)
+			a:message("music", { district = "cafe" })
+			a:run(0.5)
+			a:message("music", { district = "scat_parade" })
+			a:run(1.2)
+			for _, stem in ipairs(assets.music_stems("cafe")) do
+				local url = url_of(E, assets.music_id("cafe", stem))
+				assert_true(url ~= nil)
+				assert_eq(stopped(E, url), 1, stem .. " stopped")
+				assert_eq(E.sounds.gains[url], 1, stem .. ": the component is back at its full gain")
+			end
+			-- and a stop_music does the same for the song that gave way
+			a:message("stop_music", {})
+			a:run(1.2)
+			local song = url_of(E, assets.song("scat_parade").id)
+			assert_eq(E.sounds.gains[song], 1)
+			-- the same track again: every stem that plays starts at full gain, and nothing lowers a component after that
+			local before = #E.sounds.played
+			a:message("music", { district = "cafe", all = true })
+			a:run(0.5)
+			for i = before + 1, #E.sounds.played do
+				local p = E.sounds.played[i]
+				assert_true(p.props.gain == 1 or p.props.gain == 0, "start gain " .. tostring(p.props.gain))
+			end
+			for _, stem in ipairs(assets.music_stems("cafe")) do
+				if not audio.LAYERS[stem] then
+					assert_eq(E.sounds.gains[url_of(E, assets.music_id("cafe", stem))], 1, stem)
+				end
+			end
+		end)
+	end)
+
 	it("has no layers: tension, party and a stem of its genre change nothing", function()
 		with_audio(function(E, a)
 			a:message("music", { district = "bossa_breeze" })
