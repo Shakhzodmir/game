@@ -73,16 +73,16 @@ function Gate:ready(track)
 	return true
 end
 
--- Asks the downloader for every missing file of the track (a file already asked for only moves up in the line).
-local function fetch(self, track, prio)
-	for _, cid in ipairs(remote_ids(self, track)) do
+-- Asks the downloader for every missing file of the wanted track (a file already asked for only moves up in the line).
+local function fetch(self, p, prio)
+	for _, cid in ipairs(p.ids) do
 		if not self.installed[cid] and not self.dead[cid] then self.packs.want(cid, prio) end
 	end
 end
 
 -- The files of a track that is no longer wanted go back in the line (they stay queued: they may be wanted again).
-local function release(self, track)
-	for _, cid in ipairs(remote_ids(self, track)) do
+local function release(self, p)
+	for _, cid in ipairs(p.ids) do
 		if not self.installed[cid] then self.packs.demote(cid, self.packs.LATER) end
 	end
 end
@@ -93,17 +93,19 @@ function Gate:request(id, track, all, party)
 		p.track, p.all, p.party = track, all, party -- the same track asked again: only its flags follow
 		return p
 	end
-	if p then release(self, p.track) end
-	self.pending = { id = id, track = track, all = all, party = party, layers = {}, since = self.clock() }
+	if p then release(self, p) end
+	-- (the list of the track's remote files is made once here: update() and progress() run every frame while it waits)
+	p = { id = id, track = track, all = all, party = party, layers = {}, since = self.clock(), ids = remote_ids(self, track) }
+	self.pending = p
 	self.next_want = self.clock() + M.REWANT
-	fetch(self, track, self.packs.NOW)
-	return self.pending
+	fetch(self, p, self.packs.NOW)
+	return p
 end
 
 function Gate:cancel()
 	local p = self.pending
 	if not p then return end
-	release(self, p.track)
+	release(self, p)
 	self.pending = nil
 end
 
@@ -152,7 +154,7 @@ function Gate:update()
 	local t = self.clock()
 	if t >= self.next_want then
 		self.next_want = t + M.REWANT
-		fetch(self, p.track, self.packs.NOW) -- a file that failed is asked for again here (packs.want decides when)
+		fetch(self, p, self.packs.NOW) -- a file that failed is asked for again here (packs.want decides when)
 	end
 	return nil
 end
@@ -160,7 +162,7 @@ end
 function Gate:progress()
 	local p = self.pending
 	if not p then return 0, 0, 0, 0 end
-	return self.packs.progress_keys(remote_ids(self, p.track))
+	return self.packs.progress_keys(p.ids)
 end
 
 function Gate:status()
