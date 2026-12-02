@@ -1,0 +1,166 @@
+Прогон музыки по требованию в настоящей debug-сборке (tools/qa/lazy_music.mjs), HEAD ветки lazy-music; сайт http://localhost:8793/GLOW/, Chrome, сеть без троттлинга.
+RMS — метр движка (sound.get_rms группы music). Ответы packs/ в сценариях advance/jukebox задержаны на 3 с / 2,5 с (DELAY), в blocked/recover заблокированы.
+
+########## сценарий fresh
+=== fresh 83afe97
+level 1: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0}
+rms of the first district music: 0
+shot music_fresh_level1
+town: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0}
+packs {"log":["music_jazz_bass","music_jazz_brushes","music_jazz_organ","music_jazz_party","music_jazz_piano","music_jazz_sax","music_jazz_tension","music_jazz_trumpet","music_jazz_vibes","districts/jazz/bg","districts/jazz/double_bass_ghost","districts/jazz/grand_piano_ghost","districts/jazz/neon_ghost","districts/jazz/sax_ghost"],"errors":0,"released":0,"focus":"cafe","loading":0,"base":"http://localhost:8793/GLOW/","ready":19,"ok":true,"started":28,"done":28,"failed":0,"held":2490262,"version":19,"offline":false,"enabled":true,"music":9,"queued":0,"budget":16777216}
+splash at 1871 ms; first download bytes (content-length before the splash, archive + page + engine): 33281372
+last archive response at 374 ms; first packs request at 1537 ms
+packs requests: 28 (music 9, before the splash: 2) music bytes: 841571 from the service worker: 0
+first requests: 1537ms music/jazz/bass.ogg | 1538ms music/jazz/brushes.ogg | 3073ms music/jazz/organ.ogg | 3073ms music/jazz/party.ogg | 4607ms music/jazz/piano.ogg | 4629ms music/jazz/sax.ogg | 6131ms music/jazz/tension.ogg | 6154ms music/jazz/trumpet.ogg | 7670ms music/jazz/vibes.ogg | 7690ms districts/jazz/bg.jpg
+errors: 0
+exit 0
+
+########## сценарий advance
+=== advance 83afe97
+advance {"ok":true,"wins":20,"level":21,"stars":22}
+focus district jazz level 21
+before the town of district 2: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":7,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0.048773374408484}
+ t+0 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":6,"waiting":"jazz","got":630861,"total":841571,"tracks":1,"resyncs":0,"rms":0.052644066512585}
+ t+1 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":6,"waiting":"jazz","got":630861,"total":841571,"tracks":1,"resyncs":0,"rms":0.035707987844944}
+ t+2 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":6,"waiting":"jazz","got":797592,"total":841571,"tracks":1,"resyncs":0,"rms":0.045567139983177}
+shot music_adv_waiting
+ t+3 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":6,"waiting":"jazz","got":797592,"total":841571,"tracks":1,"resyncs":0,"rms":0.062544666230679}
+ t+4 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":6,"waiting":"jazz","got":797592,"total":841571,"tracks":1,"resyncs":0,"rms":0.028754144906998}
+ t+5 {"playing":true,"district":"jazz","song":"jazz","stems":9,"stems_on":0,"got":0,"total":0,"tracks":2,"resyncs":0,"rms":0.021685190498829}
+after the start: {"playing":true,"district":"jazz","song":"jazz","stems":9,"stems_on":0,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0} rms 0 (a theme with no task built has every stem muted: silent by design)
+full song: {"playing":true,"district":"jazz","song":"jazz","stems":9,"stems_on":8,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0.061172533780336} rms 0.074
+layers {"tension":false,"party":false} clock 2.2420001029968
+back to the first district: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":7,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0.041457403451204} rms 0.0711
+jazz again (data already installed): {"playing":true,"district":"jazz","song":"jazz","stems":9,"stems_on":8,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0.032579503953457} rms 0.0971 new jazz requests: 0
+shot music_adv_started
+packs {"log":["music_jazz_bass","music_jazz_brushes","music_jazz_organ","music_jazz_party","music_jazz_piano","music_jazz_sax","music_jazz_tension","music_jazz_trumpet","music_jazz_vibes","districts/jazz/bg","districts/jazz/double_bass_ghost","districts/jazz/grand_piano_ghost","districts/jazz/neon_ghost","districts/jazz/sax_ghost","districts/jazz/stage_light_ghost","districts/jazz/trumpet_ghost","districts/jazz/vibes_ghost","districts/jazz/double_bass","districts/jazz/grand_piano","districts/jazz/neon","districts/jazz/sax","districts/jazz/stage_light","districts/jazz/trumpet","districts/jazz/vibes"],"errors":0,"released":0,"focus":"jazz","loading":2,"base":"http://localhost:8793/GLOW/","ready":13,"ok":true,"started":24,"done":22,"failed":0,"held":657877,"version":13,"offline":false,"enabled":true,"music":9,"queued":35,"budget":16777216}
+splash at 2059 ms; first download bytes (content-length before the splash, archive + page + engine): 33281372
+last archive response at 327 ms; first packs request at 1667 ms
+packs requests: 24 (music 9, before the splash: 2) music bytes: 841571 from the service worker: 0
+first requests: 1667ms music/jazz/bass.ogg | 1668ms music/jazz/brushes.ogg | 4705ms music/jazz/organ.ogg | 4705ms music/jazz/party.ogg | 7740ms music/jazz/piano.ogg | 7740ms music/jazz/sax.ogg | 10772ms music/jazz/tension.ogg | 10773ms music/jazz/trumpet.ogg | 13809ms music/jazz/vibes.ogg | 13810ms districts/jazz/bg.jpg
+errors: 0
+exit 0
+
+########## сценарий jukebox
+=== jukebox 83afe97
+before: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0}
+song {"ok":true,"song":"salon_morning"}
+ t+0 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"waiting":"salon_morning","got":0,"total":84683,"tracks":1,"resyncs":0,"rms":0} ui.loading=salon_morning
+ t+1 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"waiting":"salon_morning","got":0,"total":84683,"tracks":1,"resyncs":0,"rms":0} ui.loading=salon_morning
+shot music_juke_loading
+ t+2 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"waiting":"salon_morning","got":0,"total":84683,"tracks":1,"resyncs":0,"rms":0} ui.loading=salon_morning
+ t+3 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"waiting":"salon_morning","got":0,"total":84683,"tracks":1,"resyncs":0,"rms":0} ui.loading=salon_morning
+ t+4 {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"waiting":"salon_morning","got":0,"total":84683,"tracks":1,"resyncs":0,"rms":0} ui.loading=salon_morning
+ t+5 {"playing":true,"district":"classical","song":"salon_morning","stems":1,"stems_on":1,"got":0,"total":0,"tracks":2,"resyncs":0,"rms":0.04984237626195} ui.loading=undefined
+shot music_juke_playing
+rms 0.0811 {"playing":true,"district":"classical","song":"salon_morning","stems":1,"stems_on":1,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0.070030719041824}
+splash at 1712 ms; first download bytes (content-length before the splash, archive + page + engine): 33281372
+last archive response at 343 ms; first packs request at 1153 ms
+packs requests: 14 (music 10, before the splash: 2) music bytes: 926254 from the service worker: 0
+first requests: 1153ms music/jazz/bass.ogg | 1158ms music/jazz/brushes.ogg | 3683ms music/jazz/organ.ogg | 3683ms music/jazz/party.ogg | 6212ms music/jazz/piano.ogg | 6213ms music/jazz/sax.ogg | 8834ms music/jazz/tension.ogg | 8835ms music/jazz/trumpet.ogg | 11397ms music/songs/salon_morning.ogg | 11398ms music/jazz/vibes.ogg
+errors: 0
+exit 0
+
+########## сценарий blocked
+=== blocked 83afe97
+advance {"ok":true,"wins":20,"level":21,"stars":22}
+focus district jazz level 21
+blocked town: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"waiting":"jazz","got":0,"total":841571,"tracks":1,"resyncs":0,"rms":0}
+shot music_blk_town
+autoplay {"ok":true,"state":{"paused":false,"auto":0,"score":0,"picture":[".ggo.goy.","ybboorbbo","oryyoorrb","oyobrrgrb","yryrrobor",".oyoggbr.","..rgogo..","...bob..."
+win {"ok":true,"state":{"paused":false,"auto":0,"score":1020,"picture":[".gro.gor.","ybyogobyo","orgybbgbb","oogbogRrb","yrbrorbor",".oVorobr.","..roBoo..","...bob.
+blocked level: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"waiting":"jazz","got":0,"total":841571,"tracks":1,"resyncs":0,"rms":0}
+shot music_blk_level
+packs {"log":["music_jazz_bass","music_jazz_brushes","music_jazz_organ","music_jazz_party","music_jazz_piano","music_jazz_sax"],"errors":10,"released":0,"focus":"jazz","loading":0,"base":"http://localhost:8793/GLOW/","ready":0,"ok":true,"started":10,"done":0,"failed":2,"held":0,"version":0,"offline":true,"enabled":true,"music":0,"queued":57,"budget":16777216}
+splash at 1823 ms; first download bytes (content-length before the splash, archive + page + engine): 33281372
+last archive response at 342 ms; first packs request at 1128 ms
+packs requests: 10 (music 10, before the splash: 6) music bytes: 0 from the service worker: 0
+first requests: 1128ms music/jazz/bass.ogg | 1129ms music/jazz/brushes.ogg | 1144ms music/jazz/organ.ogg | 1146ms music/jazz/party.ogg | 1177ms music/jazz/piano.ogg | 1179ms music/jazz/sax.ogg | 5452ms music/jazz/bass.ogg | 5452ms music/jazz/brushes.ogg | 21492ms music/jazz/bass.ogg | 21494ms music/jazz/brushes.ogg
+errors: 0
+exit 0
+
+########## сценарий recover
+=== recover 83afe97
+advance {"ok":true,"wins":20,"level":21,"stars":22}
+focus district jazz level 21
+offline: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":0,"waiting":"jazz","got":0,"total":841571,"tracks":1,"resyncs":0,"rms":0}
+the theme started after 24328 ms: {"playing":true,"district":"jazz","song":"jazz","stems":9,"stems_on":0,"got":0,"total":0,"tracks":2,"resyncs":0,"rms":0}
+rms 0
+splash at 1965 ms; first download bytes (content-length before the splash, archive + page + engine): 33281372
+last archive response at 1332 ms; first packs request at 1634 ms
+packs requests: 68 (music 28, before the splash: 7) music bytes: 1848231 from the service worker: 0
+first requests: 1634ms music/jazz/bass.ogg | 1636ms music/jazz/brushes.ogg | 1645ms music/jazz/organ.ogg | 1676ms music/jazz/party.ogg | 1677ms music/jazz/piano.ogg | 1738ms music/jazz/sax.ogg | 1739ms music/jazz/tension.ogg | 9784ms music/jazz/bass.ogg | 9785ms music/jazz/brushes.ogg | 41814ms music/jazz/bass.ogg
+errors: 0
+exit 0
+
+########## сценарий sw
+=== sw 83afe97
+advance {"ok":true,"wins":20,"level":21,"stars":22}
+focus district jazz level 21
+first visit: music requests 19 service worker network requests 59
+--- second visit (same browser profile)
+advance {"ok":true,"wins":0,"level":21,"stars":371}
+focus district jazz level 21
+second visit: {"playing":true,"district":"jazz","song":"jazz","stems":9,"stems_on":0,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0}
+second visit: music requests 19 answered by the service worker 59 service worker network requests 0
+splash at 1012 ms; first download bytes (content-length before the splash, archive + page + engine): 33281372
+last archive response at 312 ms; first packs request at 671 ms
+packs requests: 59 (music 19, before the splash: 37) music bytes: 0 from the service worker: 59
+first requests: 671ms music/jazz/bass.ogg | 671ms music/jazz/brushes.ogg | 683ms music/jazz/organ.ogg | 683ms music/jazz/party.ogg | 708ms music/jazz/piano.ogg | 708ms music/jazz/sax.ogg | 717ms music/jazz/tension.ogg | 759ms music/jazz/trumpet.ogg | 760ms music/jazz/vibes.ogg | 776ms districts/jazz/bg.jpg
+errors: 0
+exit 0
+
+########## сценарий replay
+=== replay 83afe97
+first start: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":7,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0.04010146856308} rms 0.0775
+stopped: {"playing":false,"stems":0,"stems_on":0,"got":0,"total":0,"tracks":0,"resyncs":0,"rms":0.0070022218860686} rms 0.007
+second start: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":7,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0.027471596375108} rms 0.1121
+third start: {"playing":true,"district":"cafe","song":"cafe","stems":8,"stems_on":7,"got":0,"total":0,"tracks":1,"resyncs":0,"rms":0.027471596375108} rms 0.1121
+splash at 1873 ms; first download bytes (content-length before the splash, archive + page + engine): 33281372
+last archive response at 273 ms; first packs request at 1167 ms
+packs requests: 28 (music 9, before the splash: 22) music bytes: 841571 from the service worker: 0
+first requests: 1167ms music/jazz/bass.ogg | 1169ms music/jazz/brushes.ogg | 1288ms music/jazz/organ.ogg | 1289ms music/jazz/party.ogg | 1340ms music/jazz/piano.ogg | 1340ms music/jazz/sax.ogg | 1577ms music/jazz/tension.ogg | 1577ms music/jazz/trumpet.ogg | 1708ms music/jazz/vibes.ogg | 1709ms districts/jazz/bg.jpg
+errors: 0
+exit 0
+
+########## release-сборка (GLOW-tools/lazy_release_check.mjs)
+service worker scope: http://localhost:8793/GLOW/
+packs responses: 28 200 music/jazz/bass.ogg?v=4ee8439d94 | 200 music/jazz/brushes.ogg?v=ab128fcfc7 | 200 music/jazz/organ.ogg?v=cdae2cdd18 | 200 music/jazz/party.ogg?v=f9e1736df8
+errors: 0
+
+########## tools/qa/web_screens.mjs (весь прогон, выбраны строки про звук и автомат; всего ok: 120)
+ok   audio: town music plays "cafe"
+ok   audio: a new player hears no stem yet (all locked, design question) {"on":0,"stems":8}
+ok   audio: a note and an effect were played {"notes":1,"sfx":2}
+ok   audio: tonal effect "tap" transposed to F (cafe) 1.33483985417
+ok   audio: atonal effect "swap" untransposed 1
+ok   audio: the notes of one tick form one group 1
+ok   audio: at most 3 voices 3
+ok   audio: same file once, lowest steps kept {"deduped":1,"capped":1}
+ok   audio: jukebox = task stems + party {"tension":false,"party":true}
+ok   audio: the stems resync after a stall {"resyncs":1,"stalls":1,"pos":6.1340000629425}
+ok   audio: at most two tracks while switching (rainy_window) 2
+ok   audio: at most two tracks while switching (bossa_breeze) 2
+ok   audio: at most two tracks while switching (neon_heartbeat) 2
+ok   audio: at most two tracks while switching (cafe) 2
+ok   audio: at most two tracks while switching (sleepy_cat) 2
+ok   audio: one song after the crossfade {"tracks":1,"song":"sleepy_cat"}
+ok   audio: two tracks never sounded together longer than a crossfade 0.80890000239015
+ok   audio: music volume setting applied 0.3
+ok   audio: a save reset applies the default volume again 0.8
+ok   window jukebox opens, draws and closes
+ok   jukebox: the open genre lists its theme and songs, nothing picked {"tab":"cafe","tab_page":1,"ids":["cafe","rainy_window","pancake_sunday","pixel_cafe","sleepy_cat"],"pages":1,"rows":5,"page":1,"tab_pages":13}
+ok   jukebox: a tap on a row picks the song, it plays as one mix {"song":"sleepy_cat","stems":1}
+ok   jukebox: closing the window keeps the song "sleepy_cat"
+ok   jukebox: a level plays the picked song "sleepy_cat"
+ok   jukebox: the town plays the picked song again "sleepy_cat"
+ok   jukebox: the effects follow the key of the song that plays (jazz, Bb) {"song":"bossa_breeze","semitones":-2,"speed":0.89089871814034}
+ok   jukebox: the way home brings the track of the district back {"song":"cafe","stems":8}
+ok   save: the song of the jukebox survives a reload "sleepy_cat"
+ok   jukebox: the town plays the picked song after a restart "sleepy_cat"
+ok   ko jukebox: gui_bounds reports Hangul texts 24
+ok   ko jukebox: every Hangul text is as wide as its syllables (no missing glyph) []
+ok   ko jukebox: every Hangul text has ink on the screen (no tofu) []
+ERRORS:
+  qa: rooms: the town does not settle: {"view":"day","popup_targets":{"privacy":{"y":356,"x":360},"id_login":{"y":748,"x":360},"close":{"y":1122,"x":630},"google":{"y":854,"x":360},"create":{"y":642,"x":360},"guest":{"y":260,"x":360}},"bit":"cheer","targets":{"nav_prev":{"y":1108,"x":68},"coins_plus
+exit 1
