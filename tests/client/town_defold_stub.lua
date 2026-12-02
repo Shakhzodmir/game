@@ -136,7 +136,9 @@ function M.install(opts)
 	E.receivers = {}       -- url text -> script (messages posted to it are delivered by E.pump)
 	E.input_stack = {}     -- scripts that took input focus, the last one is asked first
 	E.unrouted = {}        -- messages nobody receives (main:/app, main:/audio#audio, ...)
-	E.sounds = { played = {}, stopped = {}, gains = {}, group_gains = {}, live = {} }
+	-- installed: what resource.set_sound was given ({path, bytes}); data: the bytes now behind each sound resource;
+	-- refuse: a test sets it to make set_sound raise (a function(path, bytes) -> true to refuse)
+	E.sounds = { played = {}, stopped = {}, gains = {}, group_gains = {}, live = {}, installed = {}, data = {}, refuse = nil }
 	E.limits.animations = tonumber(E.project["gui.max_animation_count"]) or 1024
 	E.limits.characters = tonumber(E.project["graphics.max_characters"]) or 8192
 	E.custom_resources = parse_custom_resources(E.project)
@@ -208,6 +210,22 @@ function M.install(opts)
 	function sound.get_rms(group, window_s) return 0, 0 end
 	rawset(_G, "sound", sound)
 	rawset(_G, "socket", { gettime = function() return E.clock end })
+	-- go.get(url, "sound"): the handle of the sound resource of a sound component (one per component, as the build
+	-- makes it: a stub of its own); resource.set_sound replaces the data behind that handle for the next start
+	local go = rawget(_G, "go")
+	go.get = function(url, property)
+		if name_of(property) ~= "sound" then error("go.get: this stub models the 'sound' property of sound components only", 2) end
+		if url == nil then error("go.get: a url was expected", 2) end
+		return E.hash("/sound/" .. tostring(url))
+	end
+	local resource_api = rawget(_G, "resource")
+	resource_api.set_sound = function(path, data)
+		if name_of(path) == nil or not name_of(path):find("^/sound/") then error("resource.set_sound: no such resource: " .. tostring(path), 2) end
+		if type(data) ~= "string" then error("resource.set_sound: a string with the sound data was expected", 2) end
+		if E.sounds.refuse and E.sounds.refuse(name_of(path), data) then error("resource.set_sound: the engine refused the data", 2) end
+		E.sounds.installed[#E.sounds.installed + 1] = { path = name_of(path), bytes = data }
+		E.sounds.data[name_of(path)] = data
+	end
 
 	-- GUI ---------------------------------------------------------------------------------------------------
 	local gui = {}

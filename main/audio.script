@@ -30,12 +30,21 @@
 -- every note waits for its 1/32 tick; all notes of one tick (from any number
 -- of frames) are played together: each file once, at most 3 voices, 10/22/34 ms
 -- apart, at 0 / -4.5 / -6.5 dB.
+--
+-- Music on demand (the web build, client/music_gate.lua): most music is a silent stub in the archive and the real file
+-- is downloaded (client/packs.lua) and given to the engine with resource.set_sound, which replaces the data of the sound
+-- for its next start. ONE gate for every music start, in front of retire_current: a track whose data is not all here
+-- yet is not started (the current music plays on, or the silence stays); the start is made, by the ordinary
+-- start_music, in the frame the last file arrives, if that track is still the wanted one. The layers asked while
+-- waiting are kept and applied then. Late data never goes through resync(). Other platforms: the gate is a pass-through.
 
 local audio = require("client.audio")
 local assets = require("client.assets")
 local app = require("client.app")
 local bus = require("client.bus")
 local platform = require("client.platform")
+local packs = require("client.packs")
+local music_gate = require("client.music_gate")
 
 local STALL = 0.25 -- seconds between two frames that count as a stall
 local OVERLAY = "main:/overlay#overlay"
@@ -125,6 +134,14 @@ local function track_of(id)
 	})
 end
 
+-- Gives the engine the downloaded bytes of a sound component: set_sound replaces the data behind the component's sound
+-- resource, for the next start of the sound. true when the engine took them.
+local function install_sound(self, cid, bytes)
+	local ok, path = pcall(go.get, comp(self, cid), "sound")
+	if not ok or not path then return false end
+	return (pcall(resource.set_sound, path, bytes))
+end
+
 -- Stops the outgoing deck at once (nothing is left of it).
 local function release_old(self)
 	local o = self.old
@@ -194,6 +211,14 @@ local function start_music(self, id, all, party)
 	})
 	for _, st in ipairs(starts) do
 		sound.play(comp(self, track.ids[st.stem]), { gain = st.gain * self.in_level })
+	end
+end
+
+-- The layers asked while the track was still coming (the start reset them): applied at once, party before tension.
+local function apply_waited_layers(self, layers)
+	if not self.track or self.track.single then return end
+	for _, name in ipairs({ "party", "tension" }) do
+		if layers[name] ~= nil then self.mixer:set_layer(name, layers[name], 0) end
 	end
 end
 
@@ -335,6 +360,16 @@ local function update_status(self, dt)
 		if v ~= v or v == math.huge then v = 0 end -- silent group: NaN
 		st.music_rms = v
 	end
+	-- the music on demand: the track the player asked for that is still coming (the jukebox shows it as loading)
+	local w = self.gate:waiting()
+	st.waiting = w and w.id or nil
+	if w then
+		local got, total, pending, failed = self.gate:progress()
+		st.waiting_got, st.waiting_total, st.waiting_files, st.waiting_failed = got, total, pending, failed
+		st.waiting_offline = packs.offline()
+	else
+		st.waiting_got, st.waiting_total, st.waiting_files, st.waiting_failed, st.waiting_offline = 0, 0, 0, 0, false
+	end
 end
 
 local function on_bus(self, topic, p)
@@ -358,6 +393,11 @@ function init(self)
 	self.old = nil
 	self.in_level, self.in_t, self.overlap = 1, 0, 0
 	self.html5 = platform.is_html5()
+	self.gate = music_gate.new({
+		packs = packs, clock = now,
+		remote = function(cid) return assets.index.sounds.remote[cid] end,
+		install = function(cid, bytes) return install_sound(self, cid, bytes) end,
+	})
 	self.sub = bus.subscribe({ "settings_changed", "app_focus" }, "audio")
 	self.on_bus = function(topic, p) on_bus(self, topic, p) end
 	-- the saved volumes: applied as soon as the meta exists, whatever the
@@ -389,6 +429,12 @@ function update(self, dt)
 	if self.want_resync then
 		resync(self, self.want_resync)
 		self.want_resync = nil
+	end
+	-- the music on demand: what arrived goes to the engine; a wanted track whose data is all here starts now
+	local due = self.gate:update()
+	if due then
+		start_music(self, due.id, due.all, due.party)
+		apply_waited_layers(self, due.layers)
 	end
 	local changed = self.mixer:update(dt)
 	for i = 1, #changed do
@@ -427,17 +473,28 @@ function on_message(self, message_id, message)
 		local id = message.district
 		local cur = self.mixer:playing() and self.track
 		if id and (not cur or id ~= cur.id) then
-			start_music(self, id, all, message.party)
-		elseif id and not cur.single then
-			retarget(self, all, message.party)
+			local track = track_of(id)
+			if track and not self.gate:ready(track) then
+				-- the data is not all here: nothing changes now (the music that plays goes on, or the silence stays)
+				self.gate:request(id, track, all, message.party)
+			else
+				self.gate:cancel()
+				start_music(self, id, all, message.party)
+			end
+		elseif id then
+			self.gate:cancel() -- the track that plays is the wanted one again
+			if not cur.single then retarget(self, all, message.party) end
 		end
 	elseif message_id == MSG.stop_music then
+		self.gate:cancel()
 		stop_music(self, message.fade)
 	elseif message_id == MSG.unlock_stem then
 		-- (a layer of another district, or of a song, is not part of what plays: nothing to do)
 		if self.track and not self.track.single and message.district == self.track.id then self.mixer:unlock(message.stem) end
 	elseif message_id == MSG.layer then
-		-- a song is one mix: it has no tension / party layer to switch (the calls degrade silently)
+		-- a track still coming keeps the request for its start; a song is one mix: it has no tension / party layer to
+		-- switch (the calls degrade silently)
+		if self.gate:layer(message.name, message.on) then return end
 		if not (self.track and self.track.single) then self.mixer:set_layer(message.name, message.on) end
 	elseif message_id == MSG.duck then
 		self.mixer:set_level_duck(message.on)

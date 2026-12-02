@@ -1,4 +1,4 @@
--- Pictures the web build does not carry in its archive: downloaded when the player needs them (pure Lua).
+-- Pictures and music the web build does not carry in its archive: downloaded when the player needs them (pure Lua).
 --
 -- The web archive holds the shared loose images and those of the first district only; the loose images of every
 -- other district ship as plain files next to index.html (tools/gen_defold.py marks their registry entries with
@@ -6,17 +6,29 @@
 -- fetches them, keeps the bytes in memory for client/ui.lua (Scene:loose_texture decodes them like an archive
 -- file) and releases the files of districts far from the player when it holds more than its budget.
 --
+-- MUSIC rides the same queue (registry sounds.remote, keyed by sound component id, same entry shape). A track's bytes are
+-- not kept: client/music_gate.lua takes each file the frame it arrives (packs.next_sound), hands it to the engine
+-- (resource.set_sound) and the copy here is gone; the file stays "ready" and is never asked for again. Sound bytes
+-- are outside the picture budget and never released. packs.version does not move for them (no screen draws music).
+--
 -- The HTTP request and the clock are injected: main/app.script gives Defold's http.request and runs update()
 -- every frame, so every request is made from that one script, which lives as long as the app (an answer to a
 -- request made by a screen would be lost with the screen). Nothing here raises; nothing is allocated while idle.
 --
 --   packs.init({request = fn(url, done, seconds), base = "https://host/game/", clock = fn() -> seconds,
---               images = index.images, groups = index.packs})   -- done(status, body); seconds: its time limit
+--               images = index.images, groups = index.packs,
+--               sounds = index.sounds.remote, sound_groups = index.sounds.packs})   -- done(status, body); seconds: its time limit
 --   packs.enabled()                 --> true when remote pictures are fetched (the web build)
 --   packs.remote(key)               --> true for a picture that is fetched, not read from the archive
 --   packs.bytes(key)                --> its bytes | nil (not here yet)
 --   packs.want(key, prio)           -- asks for it (prio: M.NOW on screen, M.FOCUS the player's district, M.NEXT ...)
 --   packs.want_district(did, prio)  -- every remote picture of a district
+--   packs.want_music(did, prio)     -- every stem of the remote theme of a district (they are useful only together)
+--   packs.next_sound()              --> key, bytes of a music file that arrived (and is gone from here) | nil
+--   packs.reject(key)               -- the engine refused that music file: it counts as failed, asked for again later
+--   packs.demote(key, prio)         -- a queued file is no longer needed soon (prio only gets lower)
+--   packs.have(key)                 --> true when the file arrived (music: even if its bytes were taken)
+--   packs.progress_keys(keys)       --> got, total (bytes), pending, failed (files) of a list of keys
 --   packs.focus(did, order)         -- the player's district and the district order: what is far goes first
 --   packs.update()                  -- starts queued requests, ends the ones past their deadline (every frame)
 --   packs.progress(did)             --> got, total (bytes), pending (files queued or loading), failed (files)
@@ -44,7 +56,8 @@ local st
 
 function M._reset()
 	st = {
-		request = nil, base = nil, clock = os.clock, images = {}, groups = {},
+		request = nil, base = nil, clock = os.clock, images = {}, groups = {}, sounds = {}, sound_groups = {},
+		inbox = {}, inbox_head = 1,   -- music files that arrived, in order, not taken yet
 		files = {},        -- key -> {state = "queued"|"loading"|"ready"|"failed", prio, seq, tries, rounds, at, req, data, used}
 		queued = 0, loading = 0, held = 0, seq = 0, req = 0, streak = 0, hold = 0,
 		focus = nil, order = {}, rank = {},
@@ -68,6 +81,8 @@ function M.init(opts)
 	st.clock = opts.clock or os.clock
 	st.images = opts.images or {}
 	st.groups = opts.groups or {}
+	st.sounds = opts.sounds or {}
+	st.sound_groups = opts.sound_groups or {}
 	if opts.budget then M.BUDGET = opts.budget end
 end
 
@@ -75,15 +90,14 @@ function M.enabled()
 	return st.request ~= nil and st.base ~= nil
 end
 
-function M.remote(key)
-	local e = st.images[key]
-	return e ~= nil and e.remote ~= nil and M.enabled()
-end
-
 local function entry(key)
-	local e = st.images[key]
+	local e = st.images[key] or st.sounds[key]
 	if e and e.remote then return e end
 	return nil
+end
+
+function M.remote(key)
+	return entry(key) ~= nil and M.enabled()
 end
 
 -- True while the link looks down (many failures in a row, no success since): the requests pause.
@@ -145,6 +159,52 @@ function M.want_district(did, prio)
 	for i = 1, #keys do M.want(keys[i], prio) end
 end
 
+-- Every stem of the remote theme of a district: a theme plays only with all of them, so they are asked for together.
+function M.want_music(did, prio)
+	local keys = did and st.sound_groups[did]
+	if not keys then return end
+	for i = 1, #keys do M.want(keys[i], prio) end
+end
+
+-- A queued file that is no longer needed soon (its track is not the wanted one any more) moves back in the line.
+-- A file already on its way, or here, stays as it is; the priority only ever gets lower.
+function M.demote(key, prio)
+	local f = st.files[key]
+	if f and f.state == "queued" and prio > f.prio then f.prio = prio end
+end
+
+-- True when the file arrived (a music file stays "ready" after its bytes were taken).
+function M.have(key)
+	local f = st.files[key]
+	return f ~= nil and f.state == "ready"
+end
+
+-- The next music file that arrived: its key and its bytes, which are no longer held here (nil when none is waiting).
+function M.next_sound()
+	local key = st.inbox[st.inbox_head]
+	if not key then
+		if st.inbox_head > 1 then st.inbox, st.inbox_head = {}, 1 end
+		return nil
+	end
+	st.inbox[st.inbox_head] = false
+	st.inbox_head = st.inbox_head + 1
+	local f = st.files[key]
+	local data = f and f.data
+	if not data then return M.next_sound() end
+	f.data = nil
+	return key, data
+end
+
+-- The engine refused the bytes of a music file: the file counts as failed (it is asked for again after RETRY_AFTER).
+function M.reject(key)
+	local f = st.files[key]
+	if not f or f.state ~= "ready" then return end
+	f.data = nil
+	f.state, f.at = "failed", now()
+	f.rounds = f.rounds + 1
+	st.errors = st.errors + 1
+end
+
 local function distance(did)
 	local a, b = st.rank[did], st.rank[st.focus]
 	if not a or not b then return 1000 end
@@ -157,7 +217,7 @@ local function trim(keep_key)
 	while st.held > M.BUDGET do
 		local victim, vkey, vd, vused
 		for key, f in pairs(st.files) do -- order-free: the farthest, then the oldest, wins
-			if f.data and key ~= keep_key and t - (f.used or 0) > M.RECENT then
+			if f.data and key ~= keep_key and not st.sounds[key] and t - (f.used or 0) > M.RECENT then
 				local e = st.images[key]
 				local d = distance(e and e.district)
 				if d > 1 and (not vd or d > vd or (d == vd and (f.used or 0) < vused)) then
@@ -210,16 +270,20 @@ end
 local function arrived(key, id, status, body)
 	local f = st.files[key]
 	if not f or f.req ~= id or f.state ~= "loading" then return end -- late: the request was given up
-	local e = st.images[key]
+	local e = entry(key)
 	if status == 200 and type(body) == "string" and #body > 0 and (not e.bytes or #body == e.bytes) then
 		f.req = nil
 		st.loading = st.loading - 1
 		f.state, f.data, f.used, f.tries, f.rounds = "ready", body, now(), 0, 0
-		st.held = st.held + #body
 		st.done = st.done + 1
 		st.streak, st.hold = 0, 0
-		M.version = M.version + 1
-		trim(key)
+		if st.sounds[key] then
+			st.inbox[#st.inbox + 1] = key -- music: handed over by next_sound, outside the picture budget
+		else
+			st.held = st.held + #body
+			M.version = M.version + 1
+			trim(key)
+		end
 	else
 		failed_attempt(f)
 	end
@@ -228,7 +292,7 @@ end
 local function start(key, f)
 	st.req = st.req + 1
 	local id = st.req
-	local e = st.images[key]
+	local e = entry(key)
 	local limit = M.TIMEOUT + (e.bytes or 0) / M.MIN_RATE
 	f.state, f.req, f.at = "loading", id, now() + limit
 	st.queued = st.queued - 1
@@ -292,6 +356,30 @@ function M.progress(did)
 	return got, total, pending, failed
 end
 
+-- The same for any list of keys (a music track): bytes here, bytes in all, files on their way, files that failed.
+-- A music file whose bytes were taken counts as here.
+function M.progress_keys(keys)
+	local got, total, pending, failed = 0, 0, 0, 0
+	if not M.enabled() then return got, total, pending, failed end
+	for i = 1, #keys do
+		local key = keys[i]
+		local e = entry(key)
+		local size = e and e.bytes or 0
+		total = total + size
+		local f = st.files[key]
+		if f then
+			if f.state == "ready" then
+				got = got + size
+			elseif f.state == "queued" or f.state == "loading" then
+				pending = pending + 1
+			elseif f.state == "failed" then
+				failed = failed + 1
+			end
+		end
+	end
+	return got, total, pending, failed
+end
+
 -- True when every remote picture of the district is in memory (or it has none).
 function M.complete(did)
 	local got, total = M.progress(did)
@@ -300,14 +388,19 @@ end
 
 -- with_log: also the keys of the first requests in the order they were made (QA)
 function M.status(with_log)
-	local ready, failed = 0, 0
-	for _, f in pairs(st.files) do
-		if f.data then ready = ready + 1 elseif f.state == "failed" then failed = failed + 1 end
+	local ready, failed, music = 0, 0, 0
+	for key, f in pairs(st.files) do
+		if st.sounds[key] then
+			if f.state == "ready" then music = music + 1 end
+		elseif f.data then
+			ready = ready + 1
+		end
+		if f.state == "failed" then failed = failed + 1 end
 	end
 	return {
 		enabled = M.enabled(), base = st.base, ready = ready, queued = st.queued, loading = st.loading, failed = failed,
 		held = st.held, budget = M.BUDGET, started = st.started, done = st.done, errors = st.errors,
-		released = st.released, version = M.version, focus = st.focus, offline = M.offline(),
+		released = st.released, version = M.version, focus = st.focus, offline = M.offline(), music = music,
 		log = with_log and st.log or nil,
 	}
 end
