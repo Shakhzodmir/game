@@ -24,23 +24,30 @@ else
 	exit 1
 fi
 # assets/gen/web.settings (tools/gen_defold.py): the web archive leaves out the pictures of every district but the
-# first one; they ship below as plain files in packs/ and the game downloads them when the player gets there
+# first one and swaps the music of every district but the first one (and all jukebox songs but that district's own)
+# for silent stubs (its main collection is assets/gen/web_main.collection, which instances assets/gen/audio_web.go);
+# the real files ship below as plain files in packs/ and the game downloads them when the player needs them
 "$JAVA" -jar "$BOB" --platform wasm-web --architectures wasm-web \
 	--variant "$VARIANT" --archive --settings assets/gen/web.settings --bundle-output dist \
 	resolve distclean build bundle
 out="$(dirname "$(find dist -name index.html | head -1)")"
-# the remote pictures (assets/gen/web_packs.txt lists them): packs/<path under assets/images>, next to index.html
+# the remote pictures and music (assets/gen/web_packs.txt lists them): packs/<path under assets/images> and
+# packs/music/<path under assets/music>, next to index.html
 rm -rf "$out/packs"
 packs=0
 while IFS= read -r src || [ -n "$src" ]; do
 	src="$(printf '%s' "$src" | tr -d '\r')"
 	[ -n "$src" ] || continue
-	dst="$out/packs/${src#assets/images/}"
+	case "$src" in
+		assets/images/*) dst="$out/packs/${src#assets/images/}" ;;
+		assets/music/*) dst="$out/packs/music/${src#assets/music/}" ;;
+		*) echo "error: web_packs.txt lists $src, which is neither a picture nor music" >&2; exit 1 ;;
+	esac
 	mkdir -p "$(dirname "$dst")"
 	cp "$src" "$dst"
 	packs=$((packs + 1))
 done < assets/gen/web_packs.txt
-echo "remote pictures: $packs files in $out/packs"
+echo "remote pictures and music: $packs files in $out/packs"
 # the service worker that keeps them in the browser across releases (registered by web/engine_template.html)
 cp web/packs_sw.js "$out/"
 # accounts (WP-10): the browser bridge and the public provider configuration sit next to index.html

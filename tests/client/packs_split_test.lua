@@ -139,7 +139,7 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 		end
 	end)
 
-	it("assets/gen/web_packs.txt lists exactly the remote files, and tools/build_web.sh uses both files", function()
+	it("assets/gen/web_packs.txt lists exactly the remote pictures and the remote music, and tools/build_web.sh uses both files", function()
 		local list = assert(read("assets/gen/web_packs.txt"), "assets/gen/web_packs.txt"):gsub("\r", "")
 		local want, n = {}, 0
 		for key, e in pairs(index.images) do
@@ -148,9 +148,14 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 				n = n + 1
 			end
 		end
+		-- the remote music tracks (tests/client/music_split_test.lua checks them one by one): packs/music/<path>
+		for cid, e in pairs(index.sounds.remote) do
+			want["assets/music/" .. e.remote:match("^packs/music/(.+)%?v=")] = cid
+			n = n + 1
+		end
 		local got = 0
 		for line in list:gmatch("[^\n]+") do
-			assert_true(want[line] ~= nil, line .. " is not a remote picture")
+			assert_true(want[line] ~= nil, line .. " is not a remote picture or track")
 			got = got + 1
 		end
 		assert_eq(got, n)
