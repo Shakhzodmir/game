@@ -1,11 +1,12 @@
-// GLOW: keeps the district pictures of the web build between visits and between releases.
+// GLOW: keeps the district pictures and the music of the web build between visits and between releases.
 //
-// The web build ships the pictures of every district but the first one as packs/<path>?v=<content hash> next to
-// index.html (tools/gen_defold.py, client/packs.lua). GitHub Pages sends max-age=600 and gives EVERY file a new ETag
-// at each release, so the browser's own cache would download every picture again after each release. An address
+// The web build ships the pictures of every district but the first one, and the music of every district but the first
+// one and the jukebox songs but that district's own, as packs/<path>?v=<content hash> next to index.html
+// (tools/gen_defold.py, client/packs.lua, client/music_gate.lua). GitHub Pages sends max-age=600 and gives EVERY file a
+// new ETag at each release, so the browser's own cache would download every file again after each release. An address
 // with ?v=<hash> never changes its content: once stored here it is answered from here, with no request at all.
 // Only a response whose SHA-1 matches its v= is stored (a captive portal page or a broken download never sticks);
-// storing a picture drops the older versions of the same file. Anything else goes to the network untouched.
+// storing a file drops the older versions of the same file. Anything else goes to the network untouched.
 'use strict';
 var CACHE = 'glow-packs-1';
 

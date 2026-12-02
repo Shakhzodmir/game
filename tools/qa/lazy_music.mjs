@@ -94,6 +94,7 @@ if (scenario === 'fresh') {
   await open();
   await step('setup', async () => { await onScreen('level'); await command('lang ru'); await toDistrict('jazz', 21); });
   await step('town', async () => {
+    await command('music cafe all'); await sleep(1500); // the full song of the first district: audible, so the meter shows it going on while the next theme comes
     const before = await audio(); console.log('before the town of district 2:', brief(before));
     await command('goto town'); await onScreen('town'); await sleep(1200); await command('close');
     for (let i = 0; i < 40; i++) {
