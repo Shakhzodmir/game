@@ -288,6 +288,27 @@ describe("main/audio.script: music on demand (the web build)", function()
 		end)
 	end)
 
+	it("a newer request beats an older layer message, waiting or not: the party layer ends up the same", function()
+		-- the sequence: the track is asked for, a layer message turns party off, the track is asked for again as the full song
+		local function party_after(wait)
+			local result
+			with_web(function(t)
+				if not wait then t.serve(nil, t.only_theme(THEME)) end -- the data is here: the track starts at once
+				t.a:message("music", { district = THEME })
+				t.a:message("layer", { name = "party", on = false })
+				t.a:message("music", { district = THEME, all = true })
+				t.serve()
+				t.frame(2)
+				assert_eq(audio.status.district, THEME)
+				result = audio.status.layers.party
+			end)
+			return result
+		end
+		local playing = party_after(false)
+		assert_true(playing, "a track that plays: the newer request turns the party layer on")
+		assert_eq(party_after(true), playing, "a track that waited ends up the same")
+	end)
+
 	it("the flags of the last request for the waiting track are the ones that start it (all, party)", function()
 		with_web(function(t)
 			t.a:message("music", { district = THEME })

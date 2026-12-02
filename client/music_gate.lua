@@ -90,7 +90,10 @@ end
 function Gate:request(id, track, all, party)
 	local p = self.pending
 	if p and p.id == id then
-		p.track, p.all, p.party = track, all, party -- the same track asked again: only its flags follow
+		-- the same track asked again: its flags follow, and the party layer follows the new request too (as `retarget`
+		-- does for a track that plays: a newer request beats an older layer message; tension is kept)
+		p.track, p.all, p.party = track, all, party
+		p.layers.party = nil
 		return p
 	end
 	if p then release(self, p) end
