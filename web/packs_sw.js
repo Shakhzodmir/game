@@ -49,6 +49,10 @@ async function fromNetwork(req, url, cache) {
 // (client/cloud.lua retries by itself). One page load is served from ONE build: its files are never mixed with another
 // build's. Only a response whose SHA-1 matches the list is stored. Without this worker the game works as before.
 var SHELL = 'glow-shell-1';
+// SWITCHED OFF (02.12.2026). On the live site the second visit did not open (net::ERR_FAILED): a write to the store
+// threw ("Entry already exists", two writes of the list at once) and nothing caught it. While this is false every
+// request of the page goes to the network exactly as before this code existed.
+var SHELL_ON = false;
 var SHELL_WAIT = 4000;
 var SDK = 'https://www.gstatic.com/firebasejs/';
 var scopePath = new URL(self.registration.scope).pathname;
@@ -166,6 +170,7 @@ function relOf(url) {
 }
 
 function shellFetch(e, req, url) {
+	if (!SHELL_ON) return;
 	// the sign-in library: an address with its version in it never changes its content
 	if (url.href.indexOf(SDK) === 0) {
 		e.respondWith((async function () {
@@ -207,7 +212,7 @@ function shellFetch(e, req, url) {
 // the files to be kept (web/engine_template.html, a while after the start): they come from the browser's own cache,
 // where the visit has just put them, and from then on the game opens with no connection.
 self.addEventListener('message', function (e) {
-	if (e.data !== 'glow-shell-keep') return;
+	if (e.data !== 'glow-shell-keep' || !SHELL_ON) return;
 	e.waitUntil((async function () {
 		try {
 			var cache = await caches.open(SHELL);
