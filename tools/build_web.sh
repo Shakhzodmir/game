@@ -75,4 +75,8 @@ if [ "$VARIANT" = "debug" ]; then
 	echo "debug bundle: cheat keys and the QA bridge are in it. Never publish it." > "$out/DEBUG_BUILD_DO_NOT_PUBLISH"
 	echo "WARNING: debug bundle in $out: do not upload it to a portal"
 fi
+# the list of the files the page needs, with their hashes: the service worker keeps them for a start with no connection
+# and downloads after a release only the ones that changed (tools/web_shell.py, web/packs_sw.js). Last: it hashes the
+# files as they are published
+python3 tools/web_shell.py "$out"
 echo "web bundle ($VARIANT): $out/index.html"

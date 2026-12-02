@@ -198,6 +198,10 @@
 		try {
 			if ('serviceWorker' in navigator && window.isSecureContext) {
 				navigator.serviceWorker.register('packs_sw.js').catch(function () {});
+				// offline start: a while after the game is up the worker keeps the files of this visit (web/packs_sw.js)
+				navigator.serviceWorker.ready.then(function (reg) {
+					setTimeout(function () { try { reg.active.postMessage('glow-shell-keep'); } catch (e) {} }, 30000);
+				}).catch(function () {});
 			}
 		} catch (e) {}
 	</script>
