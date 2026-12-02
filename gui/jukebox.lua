@@ -14,7 +14,13 @@
 -- in the meta. A genre with more songs than a page holds pages with two arrows.
 -- QA targets: tab_<genre>, play_<song id> (the theme: play_<district id>), back_home, page_prev, page_next, tabs_prev,
 -- tabs_next (the row of genre tabs pages: 3 on a page).
--- QA status (app.ui.jukebox): {tab, tab_page, tab_pages, page, pages, chosen = the pick, rows = in the tab, ids = the rows on the page}.
+-- QA status (app.ui.jukebox): {tab, tab_page, tab_pages, page, pages, chosen = the pick, rows = in the tab, ids = the rows on the page,
+-- loading = the id of the pick whose music is still being downloaded (the web build), offline = the link is down}.
+--
+-- A pick whose music is not here yet (the web build fetches most songs and themes on demand, client/music_gate.lua) is
+-- the saved pick but NOT what is audible: its row and the "now playing" strip say "Loading the music…" (or that there
+-- is no connection) instead of "playing", with the record still and the equalizer quiet; the window follows the audio
+-- script every frame and builds again by itself when the music has come.
 
 local app = require("client.app")
 local i18n = require("client.i18n")
@@ -22,6 +28,7 @@ local views = require("client.views")
 local songs = require("client.songs")
 local ui = require("client.ui")
 local assets = require("client.assets")
+local audio = require("client.audio")
 local kit = require("gui.kit")
 
 local M = {}
@@ -39,6 +46,12 @@ local GROUP_STYLE = { classic = "purple", traditional = "gold", modern = "blue" 
 -- the genre tabs page: this many on the row, two arrows turn the pages (20 genres do not fit one row)
 local TABS_PER_PAGE = 3
 local ARROW_W = 84
+
+-- The track the audio script is still waiting for (nil: nothing is loading) and whether the link looks down.
+local function loading_now()
+	local st = audio.status
+	return st.waiting, st.waiting_offline and true or false
+end
 
 local function rows_per_page(count)
 	return count <= PAGE_ROWS and PAGE_ROWS or PAGE_ROWS_PAGED
@@ -128,10 +141,11 @@ end
 local function song_row(e, body, row, y, hint)
 	local s = e.ui
 	local playing = row.playing
+	local loading = playing and e.wait_id == row.id
 	local locked = row.state == "locked"
 	local frame = s:round(body, 0, y, LIST_W, ROW_H, playing and "gold" or (locked and "#D9D3E6" or "#E3D9FF"), { radius = 34 })
 	local inner = s:round(frame, 0, 0, LIST_W - 10, ROW_H - 10, locked and "#F1EEF8" or "white", { radius = 30 })
-	record(e, inner, -232, 0, row, playing)
+	record(e, inner, -232, 0, row, playing and not loading)
 	if locked then kit.lock(e, inner, -232, 0, 50) end
 	local tx, max_w = -170, 300
 	local str = locked and "? ? ?" or i18n.name(row.name)
@@ -144,6 +158,8 @@ local function song_row(e, body, row, y, hint)
 	local line, color
 	if locked then
 		if hint then line, color = i18n.t("jukebox.locked", { name = row.prev_name and i18n.name(row.prev_name) or "" }), "text_soft" end
+	elseif loading then
+		line, color = i18n.t(e.wait_offline and "jukebox.offline" or "jukebox.loading"), "purple"
 	elseif row.theme and row.state == "complete" then
 		line, color = i18n.t("jukebox.full_song"), "green"
 	elseif row.theme then
@@ -159,7 +175,7 @@ local function song_row(e, body, row, y, hint)
 			s:text(inner, line, tx, lines == 2 and -34 or -14, { font = "small", size = 22, color = color, pivot = gui.PIVOT_W, max_width = max_w })
 		end
 	end
-	if row.theme and row.state == "current" and lines == 1 then
+	if row.theme and row.state == "current" and lines == 1 and not loading then
 		-- the layers built so far as little bars
 		local n = math.max(1, row.total)
 		local bw = math.min(26, 280 / n)
@@ -243,15 +259,18 @@ function M.build(e)
 
 	local body, hh = kit.panel(e, W, H, { title = { key = "jukebox.title" } })
 
-	-- now playing (the pick: it survives the window)
+	-- now playing (the pick: it survives the window); a pick that is still being downloaded is not playing yet
 	local ny = hh - 130
 	local picked = vm.chosen and find_row(vm, vm.chosen) or nil
+	e.wait_id, e.wait_offline = loading_now()
+	local loading = picked ~= nil and e.wait_id == picked.id
 	local strip = s:round(body, 0, ny, W - 60, 116, picked and "#FFF1C2" or "#F4EEFF", { radius = 34 })
-	equalizer(e, strip, -(W - 60) / 2 + 90, 0, picked ~= nil)
+	equalizer(e, strip, -(W - 60) / 2 + 90, 0, picked ~= nil and not loading)
 	local text = picked and i18n.t("jukebox.now_playing", { name = i18n.name(picked.name) }) or i18n.t("jukebox.pick")
+	if loading then text = i18n.t(e.wait_offline and "jukebox.offline" or "jukebox.loading") end
 	s:text(strip, text, 14, 0, { font = "button", size = 28, color = picked and "text" or "text_soft", max_width = 308 })
 	kit.bit(e, strip, (W - 60) / 2 - 66, -14, 104, "idle")
-	if picked and e.bit then e.bit:dance(picked.bpm or 100) end
+	if picked and e.bit and not loading then e.bit:dance(picked.bpm or 100) end
 
 	-- the genre tabs: TABS_PER_PAGE on the row, arrows at both ends turn the pages (the page of the tab on display
 	-- is shown first; a tap on an arrow never changes the tab)
@@ -338,10 +357,14 @@ function M.build(e)
 	if not vm.chosen then gui.set_color(home.node, vmath.vector4(1, 1, 1, 0.6)) end
 	e:target("back_home", 0, by)
 
-	app.ui.jukebox = { tab = st.tab, tab_page = st.tab_page, tab_pages = tab_pages, page = page, pages = pages, chosen = vm.chosen, rows = #rows, ids = ids }
+	app.ui.jukebox = { tab = st.tab, tab_page = st.tab_page, tab_pages = tab_pages, page = page, pages = pages, chosen = vm.chosen, rows = #rows, ids = ids,
+		loading = loading and picked.id or nil, offline = loading and e.wait_offline or nil }
 end
 
 function M.update(e, dt)
+	-- the music of the pick came (or the link went down or came back): the rows and the strip say so
+	local wait_id, wait_off = loading_now()
+	if wait_id ~= e.wait_id or wait_off ~= e.wait_offline then e:rebuild() end
 	kit.update_bit(e, dt)
 	if kit.reduced() then return end
 	for _, b in ipairs(e.bars or {}) do

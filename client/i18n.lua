@@ -933,6 +933,9 @@ local S = {
 	["jukebox.pick"] = { en = "Pick a song", ru = "Выбери песню" },
 	["jukebox.no_layers"] = { en = "Build a task to hear it", ru = "Выполни задачу, чтобы услышать" },
 	["jukebox.back_home"] = { en = "Return the town music", ru = "Вернуть музыку города" },
+	-- the web build downloads music when it is needed (client/music_gate.lua): the pick plays when the file has come
+	["jukebox.loading"] = { en = "Loading the music…", ru = "Загружаем музыку…" },
+	["jukebox.offline"] = { en = "No connection: it will play later", ru = "Нет связи: зазвучит позже" },
 
 	-- jukebox songs: genre tabs, several songs each, the pick that stays --------------------------------------------------
 	-- (the genre names and the song names come from content/districts.json: genre / songs[].name)

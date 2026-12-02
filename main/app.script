@@ -57,11 +57,14 @@ local function load_districts()
 	return districts
 end
 
--- remote pictures (client/packs.lua) -----------------------------------------------------------
+-- remote pictures and music (client/packs.lua) ------------------------------------------------
 -- The web build leaves the pictures of every district but the first one out of its archive (assets/gen/web.settings
--- sets glow.packs = 1) and ships them next to index.html. This script owns the downloads: it makes every request
--- (an answer goes to the script that asked, and this one lives as long as the app) and, once a second, asks for
--- the player's district first and the next one after it. The splash does not wait for anything.
+-- sets glow.packs = 1) and ships them next to index.html; the music of every district but the first one and the songs
+-- but its own are silent stubs in the archive, the real files ship there too (client/music_gate.lua gives them to the
+-- engine). This script owns the downloads: it makes every request (an answer goes to the script that asked, and this
+-- one lives as long as the app) and, once a second, asks for the player's district first (its theme, then its
+-- pictures) and the next one after it. A jukebox song or a theme the player picks is asked for by the audio script
+-- itself, first in line. The splash does not wait for anything.
 
 local function config_on(key)
 	local ok, v = pcall(sys.get_config_string, key, "0")
@@ -78,6 +81,8 @@ local function init_packs(self)
 		clock = socket.gettime,
 		images = assets.index.images,
 		groups = assets.index.packs,
+		sounds = assets.index.sounds.remote,
+		sound_groups = assets.index.sounds.packs,
 		request = function(url, done, seconds)
 			http.request(url, "GET", function(_, _, res)
 				done(res and res.status, res and res.response)
@@ -95,14 +100,20 @@ local function prefetch(self)
 	local focus = app.focus_district()
 	local playing = level_sky.district_of(app.district_list, app.meta:level_to_play()) or focus
 	packs.focus(focus, self.pack_order)
+	-- the theme before the pictures: it is small, and a district without its music is silent, not just plain
+	packs.want_music(focus, packs.FOCUS)
 	packs.want_district(focus, packs.FOCUS)
+	packs.want_music(playing, packs.FOCUS)
 	packs.want_district(playing, packs.FOCUS)
 	local last
 	for i, id in ipairs(self.pack_order) do
 		if id == focus or id == playing then last = i end
 	end
 	local nxt = last and self.pack_order[last + 1]
-	if nxt then packs.want_district(nxt, packs.NEXT) end
+	if nxt then
+		packs.want_music(nxt, packs.NEXT)
+		packs.want_district(nxt, packs.NEXT)
+	end
 end
 
 -- screen state machine -------------------------------------------------------------------
