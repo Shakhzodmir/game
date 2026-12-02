@@ -35,18 +35,25 @@ out="$(dirname "$(find dist -name index.html | head -1)")"
 # packs/music/<path under assets/music>, next to index.html
 rm -rf "$out/packs"
 packs=0
+last=""
+# (the list is sorted, so a folder is made once; few processes per file keep this fast on Windows too)
+list="$(mktemp)"
+tr -d '\r' < assets/gen/web_packs.txt > "$list"
 while IFS= read -r src || [ -n "$src" ]; do
-	src="$(printf '%s' "$src" | tr -d '\r')"
 	[ -n "$src" ] || continue
 	case "$src" in
 		assets/images/*) dst="$out/packs/${src#assets/images/}" ;;
 		assets/music/*) dst="$out/packs/music/${src#assets/music/}" ;;
-		*) echo "error: web_packs.txt lists $src, which is neither a picture nor music" >&2; exit 1 ;;
+		*) echo "error: web_packs.txt lists $src, which is neither a picture nor music" >&2; rm -f "$list"; exit 1 ;;
 	esac
-	mkdir -p "$(dirname "$dst")"
+	if [ "${dst%/*}" != "$last" ]; then
+		last="${dst%/*}"
+		mkdir -p "$last"
+	fi
 	cp "$src" "$dst"
 	packs=$((packs + 1))
-done < assets/gen/web_packs.txt
+done < "$list"
+rm -f "$list"
 echo "remote pictures and music: $packs files in $out/packs"
 # the service worker that keeps them in the browser across releases (registered by web/engine_template.html)
 cp web/packs_sw.js "$out/"
