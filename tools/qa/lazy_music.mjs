@@ -109,6 +109,12 @@ if (scenario === 'fresh') {
     await command('music jazz all'); await sleep(1200); // the full song: every task stem, so the meter has something to read
     console.log('full song:', brief(await audio()), 'rms', await loud(2000));
     console.log('layers', JSON.stringify(a.layers), 'clock', a.clock);
+    // the data stays in the engine for good: a track that went away and comes back starts again with no new request, at full level
+    const jazzReqs = () => reqs.filter(r => r.url.startsWith('music/jazz/')).length, n0 = jazzReqs();
+    await command('music cafe all'); await sleep(3500);
+    console.log('back to the first district:', brief(await audio()), 'rms', await loud(1500));
+    await command('music jazz all'); await sleep(3500);
+    console.log('jazz again (data already installed):', brief(await audio()), 'rms', await loud(2000), 'new jazz requests:', jazzReqs() - n0);
     await shot('music_adv_started');
   });
   await step('packs', async () => { const p = await packs(); console.log('packs', JSON.stringify({ ...p, log: (p.log || []).slice(0, 24) })); });
