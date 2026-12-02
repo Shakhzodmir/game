@@ -835,6 +835,8 @@ async function debugChecks() {
 	check((await state(page)).app.audio.song === 'sleepy_cat', 'jukebox: the town plays the picked song again', (await state(page)).app.audio.song);
 	// the key of the effects follows the song that plays (the "music" command plays any track): Bb of the jazz genre
 	await command(page, 'music bossa_breeze');
+	// (most songs are downloaded when they are asked for, client/music_gate.lua: wait until it plays)
+	await waitFor(page, st => st.app.audio.song === 'bossa_breeze' && st.app.audio.playing && !st.app.audio.waiting, 'the song bossa_breeze', 15000);
 	await sleep(400);
 	await command(page, 'sfx tap');
 	await sleep(300);
@@ -875,6 +877,7 @@ async function debugChecks() {
 	await sleep(1000);
 	const noMusic = await cpuPerSecond(page, cdp, 4);
 	await command(page, 'music stomp_clap');
+	await waitFor(page, st => st.app.audio.song === 'stomp_clap' && st.app.audio.playing && !st.app.audio.waiting, 'the song stomp_clap', 15000);
 	await sleep(1000);
 	const withSong = await cpuPerSecond(page, cdp, 4);
 	console.log('perf (headless Chromium, SwiftShader GL): 11 stems ' + JSON.stringify(withMusic) + ', one song ' + JSON.stringify(withSong) +
