@@ -7,10 +7,10 @@ local offline = require("client.offline")
 local i18n = require("client.i18n")
 
 local FILES = {
-	{ url = "packs/districts/a/bg.jpg?v=aaaaaaaaaa", bytes = 60 * 1048576 },
-	{ url = "packs/music/a/theme.ogg?v=bbbbbbbbbb", bytes = 26 * 1048576 },
+	{ url = "packs/districts/a/bg.jpg?v=aaaaaaaaaa", bytes = 60 * 1000000 },
+	{ url = "packs/music/a/theme.ogg?v=bbbbbbbbbb", bytes = 26 * 1000000 },
 }
-local TOTAL = 86 * 1048576
+local TOTAL = 86 * 1000000
 
 local function open_settings(c)
 	c.app.open_popup("settings")
@@ -78,7 +78,7 @@ describe("settings: the download row", function()
 			tap_row(c)
 			assert_eq(p.starts, 1)
 			assert_true(has(c, "Downloading… 0%"), "a press shows the percentage at once")
-			p.status = "running;1;2;" .. (60 * 1048576) .. ";" .. TOTAL
+			p.status = "running;1;2;" .. (60 * 1000000) .. ";" .. TOTAL
 			c.run(1.0)
 			assert_true(has(c, "Downloading… 69%"), "the percentage follows the page: 60 of 86 MB")
 			assert_true(has(c, "26 MB to download, then no connection is needed"), "the size left shrinks")
@@ -98,13 +98,13 @@ describe("settings: the download row", function()
 			open_settings(c)
 			c.run(1.0)
 			tap_row(c)
-			p.status = "failed;1;2;" .. (60 * 1048576) .. ";" .. TOTAL
+			p.status = "failed;1;2;" .. (60 * 1000000) .. ";" .. TOTAL
 			c.run(1.0)
 			assert_true(has(c, "No connection, try later"))
 			assert_true(has(c, "26 MB to download, then no connection is needed"), "only what is left, not the whole size")
 			tap_row(c)
 			assert_eq(p.starts, 2, "the second press starts again")
-			p.status = "running;1;2;" .. (60 * 1048576) .. ";" .. TOTAL
+			p.status = "running;1;2;" .. (60 * 1000000) .. ";" .. TOTAL
 			c.run(1.0)
 			assert_true(has(c, "Downloading… 69%"), "it goes on from where it stopped")
 			assert_same(c.E.audit(), {})
@@ -118,7 +118,7 @@ describe("settings: the download row", function()
 			open_settings(c)
 			c.run(1.0)
 			tap_row(c)
-			p.status = "space;1;2;" .. (60 * 1048576) .. ";" .. TOTAL
+			p.status = "space;1;2;" .. (60 * 1000000) .. ";" .. TOTAL
 			c.run(1.0)
 			assert_true(has(c, "Not enough space on the device"))
 			assert_same(c.E.audit(), {})
@@ -127,8 +127,8 @@ describe("settings: the download row", function()
 
 	it_clean("every state fits the window in Russian and Korean", function()
 		for _, lang in ipairs({ "ru", "ko" }) do
-			for _, status in ipairs({ "idle;0;2;0;" .. TOTAL, "running;1;2;" .. (60 * 1048576) .. ";" .. TOTAL, "done;2;2;" .. TOTAL .. ";" .. TOTAL,
-				"failed;1;2;" .. (60 * 1048576) .. ";" .. TOTAL, "space;1;2;0;" .. TOTAL }) do
+			for _, status in ipairs({ "idle;0;2;0;" .. TOTAL, "running;1;2;" .. (60 * 1000000) .. ";" .. TOTAL, "done;2;2;" .. TOTAL .. ";" .. TOTAL,
+				"failed;1;2;" .. (60 * 1000000) .. ";" .. TOTAL, "space;1;2;0;" .. TOTAL }) do
 				local p = page()
 				p.status = status
 				offline.init({ run = p.run, files = FILES, web = true })

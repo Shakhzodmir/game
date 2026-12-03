@@ -199,10 +199,10 @@
 		// (web/packs_sw.js, copied next to index.html by tools/build_web.sh). Without it the game works the same.
 		try {
 			if ('serviceWorker' in navigator && window.isSecureContext) {
-				navigator.serviceWorker.register('packs_sw.js').catch(function () {});
-				// offline start: a while after the game is up the worker keeps the files of this visit (web/packs_sw.js)
-				navigator.serviceWorker.ready.then(function (reg) {
-					setTimeout(function () { try { reg.active.postMessage('glow-shell-keep'); } catch (e) {} }, 30000);
+				// offline start: a while after the game is up the worker keeps the files of this visit (web/packs_sw.js). The
+				// registration of THIS folder is used (not serviceWorker.ready: it may be the game's one above a preview)
+				navigator.serviceWorker.register('packs_sw.js').then(function (reg) {
+					setTimeout(function () { try { (reg.active || reg.waiting || reg.installing).postMessage('glow-shell-keep'); } catch (e) {} }, 30000);
 				}).catch(function () {});
 			}
 		} catch (e) {}

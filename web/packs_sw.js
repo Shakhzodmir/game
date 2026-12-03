@@ -98,11 +98,15 @@ function packsStore() {
 	return packsCache;
 }
 
-// put that survives "Entry already exists" and the like: drop the entry, write once more (a second failure is the caller's)
+// put that survives "Entry already exists" and the like: drop the entry, write once more (a second failure is the caller's).
+// The first failure is kept (status call, "retried"): if it recurs on a real site, the check shows it instead of hiding it.
+var retried = [];
 async function putAgain(cache, key, make) {
 	try {
 		await cache.put(key, make());
 	} catch (first) {
+		retried.push(String(key && key.url || key).slice(-60) + ' :: ' + (first && first.name) + ': ' + (first && first.message));
+		if (retried.length > SWALLOWED_MAX) retried.shift();
 		await cache.delete(key);
 		await cache.put(key, make());
 	}
@@ -404,7 +408,8 @@ async function packsFile(req, url) {
 		if (hex(await crypto.subtle.digest('SHA-1', body)).slice(0, v.length) === v) {
 			try {
 				await within(3000, write('pack ' + url.pathname.slice(-40), async function () {
-					var keys = await cache.keys();
+					// the older versions of this file: the same address with another ?v= (found without listing the whole store)
+					var keys = await cache.keys(req, { ignoreSearch: true });
 					for (var i = 0; i < keys.length; i++) {
 						var k = new URL(keys[i].url);
 						if (k.pathname === url.pathname && k.search !== url.search) await cache.delete(keys[i]);
@@ -450,7 +455,7 @@ function keep() {
 }
 
 async function status() {
-	var out = { v: 2, scope: scopePath, names: { shell: SHELL, packs: CACHE }, shellOn: SHELL_ON, keep: keepState, errors: swallowed.slice() };
+	var out = { v: 2, scope: scopePath, names: { shell: SHELL, packs: CACHE }, shellOn: SHELL_ON, keep: keepState, errors: swallowed.slice(), retried: retried.slice() };
 	try {
 		var cache = await shellStore();
 		var held = await heldLists(cache), have = await heldKeys(cache);

@@ -8,7 +8,7 @@
 import vm from 'vm';
 import fs from 'fs';
 import path from 'path';
-import crypto from 'crypto';
+import crypto, { webcrypto } from 'crypto';
 import { fileURLToPath } from 'url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -93,7 +93,15 @@ function makeCaches(cfg) {
 				const e = entries.get(keyOf(req));
 				return e ? new Response(e.body, { status: e.status, headers: e.headers }) : undefined;
 			},
-			async keys() { await sleep(rnd(0, 3)); return [...entries.keys()].map((url) => ({ url })); },
+			async keys(req, opts) {
+				await sleep(rnd(0, 3));
+				let all = [...entries.keys()];
+				if (req) {
+					const u = new URL(keyOf(req));
+					all = all.filter((k) => (opts && opts.ignoreSearch) ? new URL(k).pathname === u.pathname : k === u.href);
+				}
+				return all.map((url) => ({ url }));
+			},
 			async delete(req) { return entries.delete(keyOf(req)); },
 		};
 	};
@@ -117,7 +125,7 @@ function startWorker({ server, caches, scope = 'http://x.test/game/', fast = tru
 	const handlers = {};
 	const sandbox = {
 		console: { warn() {}, error() {}, log() {} },
-		setTimeout, clearTimeout, Response, Request, Headers, URL, AbortController, crypto: globalThis.crypto,
+		setTimeout, clearTimeout, Response, Request, Headers, URL, AbortController, crypto: globalThis.crypto || webcrypto,
 		fetch: (a, b) => server.fetch(a, b),
 		caches: caches.api,
 	};
@@ -293,6 +301,7 @@ await scenario('flaky puts heal', async () => {
 	await w.message('glow-shell-keep');
 	const st = await w.message({ type: 'glow-status' });
 	check('flaky puts: the store still ends complete, nothing swallowed', st.shell && st.shell.complete && st.errors.length === 0, JSON.stringify(st));
+	check('flaky puts: the first failures are reported, not hidden', st.retried.length > 0 && /Entry already exists/.test(st.retried[0]), JSON.stringify(st.retried));
 	server.down = true;
 	const r2 = await pageLoad(w, server, 'c2', server.list());
 	check('flaky puts: and the game opens offline', sameAs(r2, A));

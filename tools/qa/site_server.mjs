@@ -54,16 +54,15 @@ export async function startSite({ mounts, port = 0, latency = [0, 0], rate = 0, 
 				if (GZIP.has(ext) && /\bgzip\b/.test(q.headers['accept-encoding'] || '')) { body = zlib.gzipSync(body); h['Content-Encoding'] = 'gzip'; }
 				h['Content-Length'] = body.length;
 				s.writeHead(200, h);
-				note(200, body.length);
-				if (!state.rate) { s.end(body); return; }
+				if (!state.rate) { s.end(body); note(200, body.length); return; }
 				// a slow link: the body goes out in slices at `rate` bytes a second (a download of tens of MB takes a minute)
 				const slice = 16384;
 				let at = 0;
 				const next = () => {
-					if (s.destroyed || state.down) { s.destroy(); return; }
+					if (s.destroyed || state.down) { note(200, Math.min(at, body.length)); s.destroy(); return; }
 					s.write(body.subarray(at, at + slice));
 					at += slice;
-					if (at >= body.length) s.end(); else setTimeout(next, slice / state.rate * 1000);
+					if (at >= body.length) { s.end(); note(200, body.length); } else setTimeout(next, slice / state.rate * 1000);
 				};
 				next();
 				return;

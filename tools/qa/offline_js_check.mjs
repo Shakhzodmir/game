@@ -44,13 +44,13 @@ function world({ controller = true, serviceWorker = true, quota = 1e12, usage = 
 		},
 	};
 	sandbox.window = sandbox;
-	const active = { postMessage(msg, ports) { if (msg && msg.type === 'glow-status') setImmediate(() => ports[0].channel.port1.onmessage({ data: { names: { packs: 'glow-packs-1' } } })); } };
+	const answer = { postMessage(msg, ports) { if (msg && msg.type === 'glow-status') setImmediate(() => ports[0].channel.port1.onmessage({ data: { names: { packs: 'glow-packs-1' } } })); } };
 	sandbox.navigator = {
 		storage: { persist: async () => { w.persist++; return true; }, estimate: async () => ({ quota, usage }) },
 	};
 	if (serviceWorker) sandbox.navigator.serviceWorker = {
-		ready: Promise.resolve({ active }),
-		controller: controller ? {} : null,
+		ready: Promise.resolve({ active: answer }),
+		controller: controller ? answer : null,
 		addEventListener: (t, fn) => { listeners[t] = fn; },
 	};
 	vm.createContext(sandbox);

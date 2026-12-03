@@ -17,6 +17,7 @@
 //   A first      first visit; wait until the worker holds the whole build
 //     second     second visit opens, from the worker, almost nothing downloaded
 //     third      third visit, the same
+//     restart    a visit during which the browser stops the worker in the middle of the load (the CDP stopAllWorkers)
 //     offline    no connection: the game still opens
 //     release    (local only) one script changed, every ETag new, as at a release: only that file is downloaded;
 //                then offline again
@@ -44,7 +45,7 @@ const profileRoot = path.resolve(String(opt('profile', path.join(os.tmpdir(), 'g
 const outDir = path.resolve(String(opt('out', path.join(os.tmpdir(), 'glow-offline-out'))));
 const ALIVE_S = Number(opt('alive', 120));
 const KEEP_S = Number(opt('keep', 240));
-const only = opt('only', null) ? String(opt('only')).split(',') : ['first', 'second', 'third', 'offline', 'release', 'race', 'broken'];
+const only = opt('only', null) ? String(opt('only')).split(',') : ['first', 'second', 'third', 'restart', 'offline', 'release', 'race', 'broken'];
 const latency = String(opt('latency', '0-0')).split('-').map(Number);
 const rate = Number(opt('rate', 0)) * 1024;      // KB/s of the local server (0: as fast as the machine)
 fs.mkdirSync(outDir, { recursive: true });
@@ -104,6 +105,9 @@ function look(png) {
 	return { colors: seen.size, other: other / n };
 }
 const isGame = (v) => v.colors >= 25 && v.other >= 0.25;
+// The page of the loader (a blue gradient and a pink bar) looks like a game screen to a picture check. The engine has started
+// when the wasm runs (Module.calledRun) and Defold's loader has taken its progress bar away (it does that just before main).
+const engineUp = (page) => page.evaluate(() => typeof Module !== 'undefined' && Module.calledRun === true && !document.getElementById('defold-progress')).catch(() => false);
 
 // ---- one browser on a profile ------------------------------------------------------------------------------------
 const LUA_ERR = /lua error|stack traceback|ERROR:SCRIPT|attempt to (index|call|compare|perform|concatenate)/i;
@@ -133,7 +137,9 @@ async function openProfile(name, fresh = false) {
 async function swStatus(page) {
 	return page.evaluate(async () => {
 		try {
-			const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 8000))]);
+			// the registration of the folder of this page (serviceWorker.ready may be a registration above it)
+			let reg = null;
+			for (let i = 0; i < 20 && !(reg && reg.active); i++) { reg = await navigator.serviceWorker.getRegistration(location.href); if (!(reg && reg.active)) await new Promise((r) => setTimeout(r, 400)); }
 			if (!reg || !reg.active) return { none: true };
 			return await new Promise((res) => {
 				const ch = new MessageChannel();
@@ -179,13 +185,15 @@ async function visit(h, name, { expectSW = false, keepOnline = true } = {}) {
 		let seen = null;
 		const until = Date.now() + ALIVE_S * 1000;
 		while (Date.now() < until) {
-			await sleep(2500);
+			await sleep(2000);
+			if (!(await engineUp(h.page))) continue;
+			if (res.engineMs === undefined) res.engineMs = Date.now() - t0;
 			try { seen = look(await h.page.screenshot({ type: 'png' })); } catch (e) { seen = null; }
 			if (seen && isGame(seen)) { res.aliveMs = Date.now() - t0; break; }
 		}
 		res.look = seen;
 		res.ok = res.aliveMs !== undefined;
-		if (!res.ok) res.notes.push('the game did not appear on the screen within ' + ALIVE_S + ' s');
+		if (!res.ok) res.notes.push(res.engineMs === undefined ? 'the engine did not start within ' + ALIVE_S + ' s (the loader never finished)' : 'the engine started but the game is not on the screen');
 		try { await h.page.screenshot({ path: path.join(outDir, name.replace(/\W+/g, '_') + '.png') }); } catch (e) { /* nothing */ }
 	} else if (!res.navFailed) res.notes.push('status ' + res.status);
 	res.controlled = await h.page.evaluate(() => !!(navigator.serviceWorker && navigator.serviceWorker.controller)).catch(() => null);
@@ -216,9 +224,10 @@ async function waitKept(h, label) {
 function show(r) {
 	const srv = r.server ? ' | server sent ' + mb(r.server.total) + ' in ' + r.server.requests + ' requests (' + Object.entries(r.server.by).map(([k, v]) => k + ' ' + mb(v)).join(', ') + ')' + (r.server.refused ? ', refused ' + r.server.refused : '') : '';
 	console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ': ' + (r.navFailed ? 'navigation failed' : 'status ' + r.status + (r.fromSW ? ', from the worker' : ', from the network')) +
-		(r.aliveMs ? ', game on screen after ' + (r.aliveMs / 1000).toFixed(1) + ' s' : '') + ' | browser saw ' + mb(r.browserBytes || 0) + srv +
+		(r.aliveMs ? ', engine up after ' + ((r.engineMs || 0) / 1000).toFixed(1) + ' s, game on screen after ' + (r.aliveMs / 1000).toFixed(1) + ' s' : '') + ' | browser saw ' + mb(r.browserBytes || 0) + srv +
 		(r.luaErrors && r.luaErrors.length ? ' | LUA ERRORS ' + r.luaErrors.length : '') + (r.notes.length ? ' | ' + r.notes.join('; ') : ''));
 	if (r.swLog && r.swLog.length) console.log('     worker console: ' + r.swLog.slice(0, 4).join(' || '));
+	if (r.retried && r.retried.length) console.log('     WARNING: a write failed first and was repaired by the worker (delete and write again): ' + r.retried.slice(0, 3).join(' || '));
 	if (r.swErrors && r.swErrors.length) console.log('     swallowed by the worker (not fatal): ' + r.swErrors.slice(0, 3).join(' || '));
 	results.push(r);
 }
@@ -226,6 +235,7 @@ async function noteStatus(h, r) {
 	const st = await swStatus(h.page);
 	r.worker = st;
 	if (st && st.errors && st.errors.length) r.swErrors = st.errors;
+	if (st && st.retried && st.retried.length) r.retried = st.retried;
 	if (st && st.timeout) r.notes.push('the worker has no status call (an older worker)');
 }
 async function goOffline(h, off) {
@@ -270,6 +280,18 @@ async function chainA() {
 			await noteStatus(h, r);
 			show(r);
 			await sleep(3000);
+		}
+		if (only.includes('restart')) {
+			// the browser stops the worker in the middle of a page load (it may at any time): the build the page started with is
+			// remembered in the store, the rest of the load is served from the same build
+			const cdp = await h.ctx.newCDPSession(h.page);
+			await cdp.send('ServiceWorker.enable');
+			const timer = setTimeout(() => cdp.send('ServiceWorker.stopAllWorkers').catch(() => {}), 700);
+			const r = await visit(h, 'A3b visit with the worker stopped in the middle of the load', { expectSW: true });
+			clearTimeout(timer);
+			await noteStatus(h, r);
+			show(r);
+			await sleep(2000);
 		}
 		if (only.includes('offline')) {
 			await goOffline(h, true);
@@ -404,13 +426,27 @@ async function chainD() {
 		show(r);
 		await sleep(40000);
 		const rootNames = await h.page.evaluate(async () => (await caches.keys())).catch(() => []);
+		const rootKeys = await h.page.evaluate(async () => { const o = {}; for (const n of await caches.keys()) o[n] = (await (await caches.open(n)).keys()).length; return o; }).catch(() => ({}));
 		base = saved;
 		r = await visit(h, 'D2 preview opens while a root worker controls the scope above it');
 		await sleep(35000);
+		const st = await swStatus(h.page);
+		r.worker = st;
+		const scopePath = new URL(base).pathname;
+		if (st && st.scope && st.scope !== scopePath) { r.ok = false; r.notes.push('the page was served by the worker of scope ' + st.scope + ', not the preview worker (' + scopePath + ')'); }
+		if (st && st.names && st.names.shell && !st.names.shell.endsWith('@' + scopePath)) { r.ok = false; r.notes.push('the preview worker uses the store ' + st.names.shell + ' (not its own)'); }
+		await noteStatus(h, r);
 		r.rootCaches = rootNames;
-		const after = await h.page.evaluate(async () => (await caches.keys())).catch(() => []);
-		r.cachesAfter = after;
-		for (const n of rootNames) if (!after.includes(n)) { r.ok = false; r.notes.push('the preview removed the root cache ' + n); }
+		const after = await h.page.evaluate(async () => { const o = {}; for (const n of await caches.keys()) o[n] = (await (await caches.open(n)).keys()).map((k) => k.url); return o; }).catch(() => ({}));
+		r.cachesAfter = Object.fromEntries(Object.entries(after).map(([k, v]) => [k, v.length]));
+		for (const n of rootNames) if (!after[n]) { r.ok = false; r.notes.push('the preview removed the root cache ' + n); }
+		// what the root game's stores hold of the preview (the worker of the root answers any /packs/...?v= it sees: report it)
+		const previewPath = scopePath;
+		const polluted = {};
+		for (const n of Object.keys(after)) if (!n.includes('@')) polluted[n] = (after[n] || []).filter((u) => new URL(u).pathname.startsWith(previewPath)).length;
+		r.rootStoresHoldPreviewKeys = polluted;
+		r.notes.push('keys of the preview inside the stores of the root game: ' + JSON.stringify(polluted) + ' (root stores before: ' + JSON.stringify(rootKeys) + ')');
+		for (const n of Object.keys(rootKeys)) if (n.startsWith('glow-shell') && (after[n] || []).length !== rootKeys[n]) { r.ok = false; r.notes.push('the preview changed the root shell store ' + n + ': ' + rootKeys[n] + ' -> ' + (after[n] || []).length); }
 		show(r);
 		base = rootBase;
 		r = await visit(h, 'D3 root game opens again after the preview was used', { });
@@ -421,7 +457,7 @@ async function chainD() {
 
 try {
 	console.log('page: ' + base + (site ? ' (local server, delay ' + latency.join('-') + ' ms, root /game/ ' + (opt('root', null) ? 'is another build' : 'is the same build') + ')' : ''));
-	if (['first', 'second', 'third', 'offline', 'release'].some((s) => only.includes(s))) await chainA();
+	if (['first', 'second', 'third', 'restart', 'offline', 'release'].some((s) => only.includes(s))) await chainA();
 	if (only.includes('race')) await chainB();
 	if (only.includes('broken')) await chainC();
 	if (only.includes('withroot')) await chainD();

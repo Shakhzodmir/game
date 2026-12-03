@@ -43,22 +43,25 @@
 		st.done = done; st.total = items.length; st.bytesDone = bd; st.bytesTotal = bt;
 	}
 
-	// the page must be controlled by a worker (the first seconds of the first visit it is not); and which store is its packs store
+	// the page must be controlled by a worker (the first seconds of the first visit it is not); and which store is its packs store.
+	// The worker that CONTROLS the page is the one asked (not serviceWorker.ready: it may be the game's worker above a preview)
 	async function controlled() {
-		var reg = await Promise.race([navigator.serviceWorker.ready, sleep(6000).then(function () { return null; })]);
-		if (!reg || !reg.active) return false;
 		if (!navigator.serviceWorker.controller) {
-			await Promise.race([
-				new Promise(function (r) { navigator.serviceWorker.addEventListener('controllerchange', function () { r(); }, { once: true }); }),
-				sleep(3000),
-			]);
+			await Promise.race([navigator.serviceWorker.ready, sleep(6000)]);
+			if (!navigator.serviceWorker.controller) {
+				await Promise.race([
+					new Promise(function (r) { navigator.serviceWorker.addEventListener('controllerchange', function () { r(); }, { once: true }); }),
+					sleep(3000),
+				]);
+			}
 		}
-		if (!navigator.serviceWorker.controller) return false;
+		var ctl = navigator.serviceWorker.controller;
+		if (!ctl) return false;
 		if (!packsName) {
 			packsName = await new Promise(function (resolve) {
 				var ch = new MessageChannel(), t = setTimeout(function () { resolve(null); }, 4000);
 				ch.port1.onmessage = function (ev) { clearTimeout(t); resolve(ev.data && ev.data.names && ev.data.names.packs || null); };
-				try { reg.active.postMessage({ type: 'glow-status' }, [ch.port2]); } catch (e) { clearTimeout(t); resolve(null); }
+				try { ctl.postMessage({ type: 'glow-status' }, [ch.port2]); } catch (e) { clearTimeout(t); resolve(null); }
 			});
 		}
 		return true;

@@ -16,7 +16,7 @@
 --   offline.start()      -- the button: true when the download was started
 --   offline.snapshot()   --> {state, percent, remaining (bytes still to download), files_done, files_total, bytes_done, bytes_total}
 --     state: "hidden" | "scanning" | "idle" (something left) | "running" | "done" | "failed" (no connection) | "space" | "unsupported"
---   offline.mb(bytes)    --> "58" | "9.7": megabytes rounded up, one decimal under ten
+--   offline.mb(bytes)    --> "58" | "9.7": megabytes (1 000 000 bytes) rounded up, one decimal under ten
 
 local M = {}
 
@@ -133,7 +133,7 @@ end
 
 function M.mb(bytes)
 	bytes = math.max(0, tonumber(bytes) or 0)
-	local n = math.ceil(bytes / 1048576 * 10 - 1e-9) + 0   -- (+ 0: no "-0")
+	local n = math.ceil(bytes / 1e6 * 10 - 1e-9) + 0   -- (+ 0: no "-0"); a megabyte is 1 000 000 bytes, as on a phone's own screens
 	if n < 0 then n = 0 end
 	local v = n / 10
 	if v >= 10 then return string.format("%d", math.ceil(v - 1e-9)) end
