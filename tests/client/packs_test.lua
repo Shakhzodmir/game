@@ -235,6 +235,30 @@ describe("client.packs", function()
 		assert_eq(w.calls[#w.calls].url, "https://host/game/packs/districts/jazz/bg.jpg?v=aa")
 	end)
 
+	it("never releases the shared pack (pictures of no district: Bit's rarely seen frames), whatever the budget, and fetches it last", function()
+		local imgs = images()
+		imgs["bit/write_1"] = { file = "/x/bit/write_1.png", w = 9, h = 9, remote = "packs/bit/write_1.png?v=ff", bytes = 6, district = packs.SHARED }
+		imgs["bit/write_2"] = { file = "/x/bit/write_2.png", w = 9, h = 9, remote = "packs/bit/write_2.png?v=gg", bytes = 6, district = packs.SHARED }
+		local groups = { jazz = GROUPS.jazz, square = GROUPS.square, stadium = GROUPS.stadium, [packs.SHARED] = { "bit/write_1", "bit/write_2" } }
+		packs.init({ request = w.request, clock = w.clock, base = "https://host/game/", images = imgs, groups = groups })
+		packs.BUDGET, packs.RECENT, packs.PARALLEL = 10, 5, 1
+		packs.focus("cafe", ORDER)
+		packs.want_district(packs.SHARED, packs.LATER)
+		packs.want_district("jazz", packs.NEXT)
+		packs.update()
+		assert_eq(w.calls[1].url, "https://host/game/packs/districts/jazz/bg.jpg?v=aa", "the shared pack waits behind the district")
+		w.answer(1, 200, "JPEG")
+		for i, body in ipairs({ "SAX", "MB", "WRITE1", "WRITE2" }) do
+			packs.update()
+			w.answer(i + 1, 200, body)
+		end
+		w.t = 100
+		packs.focus("stadium", ORDER) -- jazz is far behind now: it goes, the shared frames never
+		assert_eq(packs.bytes("bit/write_1"), "WRITE1")
+		assert_eq(packs.bytes("bit/write_2"), "WRITE2")
+		assert_eq(packs.bytes("districts/jazz/bg"), nil)
+	end)
+
 	it("pauses every request after many failures in a row (the link is down), and goes on after a success", function()
 		packs.STREAK, packs.HOLD, packs.HOLD_MAX, packs.PARALLEL, packs.PAUSE = 2, 5, 60, 1, 0
 		packs.want_district("jazz", packs.FOCUS)

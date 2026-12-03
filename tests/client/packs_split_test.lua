@@ -33,7 +33,26 @@ local function owner(key, set)
 		local did = rest:match("^[^_]+_(.+)$")
 		if did and set[did] then return did end
 	end
+	if top == "map" then -- the decorations of the map: map/deco_<district>_<n> (the nodes and dots are shared atlas images)
+		local did = rest:match("^deco_(.+)_%d+$")
+		if did and set[did] then return did end
+	end
 	return nil
+end
+
+-- the frames of the Bit animations that content/animations.json marks `remote` (a set of image keys)
+local function bit_remote_frames()
+	local data = json.decode(assert(read("content/animations.json"), "content/animations.json"))
+	local out, n = {}, 0
+	for _, a in pairs(data.bit.anims) do -- order-free: a set
+		if a.remote == true then
+			for i = 1, a.frames do
+				out[a.prefix .. i] = true
+				n = n + 1
+			end
+		end
+	end
+	return out, n
 end
 
 local function settings()
@@ -57,13 +76,19 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 	local ids, set = district_ids()
 	local first = ids[1]
 
-	it("leaves out every loose image of every district but the first one, and nothing else", function()
+	it("leaves out every loose image of every district but the first one, and the Bit frames the data marks remote, and nothing else", function()
 		local remote, kept = 0, 0
+		local bit_remote = bit_remote_frames()
 		for key, e in pairs(index.images) do
 			if e.file then
 				local did = owner(key, set)
 				local top = key:match("^([^/]+)/")
-				if did and did ~= first then
+				if bit_remote[key] then
+					remote = remote + 1
+					assert_true(e.remote ~= nil, key .. ": a frame of an animation marked remote")
+					assert_eq(e.district, "*", key .. ": no district: the shared pack")
+					assert_eq(e.lazy, nil, key .. ": prefetched, last in line")
+				elseif did and did ~= first then
 					remote = remote + 1
 					assert_true(e.remote ~= nil, key .. " should be remote")
 					assert_eq(e.district, did, key)
@@ -72,7 +97,7 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 					assert_eq(e.remote, nil, key .. " should stay in the archive")
 					assert_eq(e.bytes, nil, key)
 				end
-				if SHARED[top] then assert_eq(e.remote, nil, key .. ": shared pictures stay in the archive") end
+				if SHARED[top] and not bit_remote[key] then assert_eq(e.remote, nil, key .. ": shared pictures stay in the archive") end
 			else
 				assert_eq(e.remote, nil, key .. ": atlas images are always in the archive")
 			end
@@ -115,8 +140,68 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 			end
 		end
 		for key, e in pairs(index.images) do
-			if e.remote then assert_true(seen[key], key .. " is in no pack") end
+			if e.remote and not e.lazy then assert_true(seen[key], key .. " is in no pack") end
+			if e.lazy then
+				assert_true(e.remote ~= nil and key:match("^map/deco_") ~= nil, key .. ": only a remote map decoration is lazy")
+				assert_eq(seen[key], nil, key .. ": a lazy picture is not prefetched with its district")
+			end
 		end
+	end)
+
+	it("makes the frames of the animations marked remote the shared pack, last in line, and keeps one still of each pose in the archive", function()
+		local bit_remote, n = bit_remote_frames()
+		assert_true(n > 0, "some animation is marked remote")
+		local pack = index.packs["*"]
+		assert_true(pack ~= nil and #pack == n, "the shared pack lists exactly those frames")
+		for _, key in ipairs(pack) do assert_true(bit_remote[key], key) end
+		-- what the player sees at once stays: the idle breathing, the stills of the moods and the dance (every level starts with it)
+		for _, key in ipairs({ "bit/idle", "bit/happy", "bit/sad", "bit/worried", "bit/dance_a_1", "bit/dance_b_1", "bit/idle_breathe_1", "bit/cheer_1" }) do
+			assert_true(index.images[key] ~= nil and index.images[key].remote == nil, key .. " is in the archive")
+		end
+		-- the data marks only animations that exist, with frames in the registry
+		local data = json.decode(assert(read("content/animations.json")))
+		for name, a in pairs(data.bit.anims) do -- order-free
+			if a.remote == true then
+				assert_true(a.prefix ~= nil and a.frames ~= nil, name .. ": `remote` goes with prefix and frames")
+				for i = 1, a.frames do assert_true(index.images[a.prefix .. i] ~= nil, a.prefix .. i) end
+			end
+		end
+	end)
+
+	it("keeps the map decorations out of the map atlas: loose images, remote and lazy for every district but the first", function()
+		local decos, kept, remote, pieces = 0, 0, 0, 0
+		for key, e in pairs(index.images) do
+			local did = key:match("^map/deco_(.+)_%d+$")
+			if did then
+				decos = decos + 1
+				assert_true(set[did] == true, key .. ": a district of content/districts.json")
+				assert_true(e.file ~= nil and e.atlas == nil, key .. " is a loose image, not an atlas image")
+				if did == first then
+					kept = kept + 1
+					assert_eq(e.remote, nil, key .. ": the first district keeps its decorations in the archive")
+					assert_eq(e.lazy, nil, key)
+				else
+					remote = remote + 1
+					assert_true(e.remote ~= nil and e.lazy == true, key .. " is remote and lazy")
+					assert_eq(e.district, did, key)
+				end
+			elseif key:match("^map/") then
+				pieces = pieces + 1
+				assert_eq(e.atlas, "map", key .. ": the shared map pieces stay in the map atlas")
+			end
+		end
+		assert_true(kept > 0 and remote > 0 and pieces > 0, "decorations of the first district, of the others, and shared pieces")
+		assert_true(decos == kept + remote)
+		for _, anim in ipairs(index.atlases.map.anims) do
+			assert_eq(anim:find("deco", 1, true), nil, "the map atlas holds no decoration: " .. anim)
+		end
+	end)
+
+	it("derives all of it from content/districts.json: another first district, another split (the generator's own functions)", function()
+		local p = assert(io.popen("python3 -I tests/client/packs_split_probe.py 2>&1"))
+		local out = p:read("*a")
+		p:close()
+		assert_true(out:find("packs_split_probe: ok", 1, true) ~= nil, out)
 	end)
 
 	it("assets/gen/web.settings keeps the remote files out of the archive and every other loose image in", function()
@@ -131,6 +216,10 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 				else
 					assert_true(covered(e.file, entries), e.file .. " must be in the web archive")
 				end
+			else
+				-- an atlas image that lies in a listed folder (the nodes and dots of the map): the archive holds it in its atlas
+				local path = "/assets/images/" .. key .. ".png"
+				assert_false(covered(path, entries), path .. " is in an atlas: it must not ride along as a loose file")
 			end
 		end
 		-- bob reads no comment lines in a settings file
@@ -176,7 +265,7 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 	it("game.project keeps whole folders: other platforms and the tests read every picture from the archive", function()
 		local gp = assert(read("game.project")):gsub("\r", "")
 		local list = gp:match("custom_resources = ([^\n]*)")
-		for _, dir in ipairs({ "/assets/images/districts", "/assets/images/mapbg" }) do
+		for _, dir in ipairs({ "/assets/images/districts", "/assets/images/mapbg", "/assets/images/map" }) do
 			assert_true(("," .. list .. ","):find("," .. dir .. ",", 1, true) ~= nil, dir)
 		end
 	end)

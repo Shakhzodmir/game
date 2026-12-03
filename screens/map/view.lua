@@ -84,6 +84,7 @@ function M.new(scene, mdl)
 	self.sc3 = v3(1, 1, 1)
 	self.tiles, self.gates, self.decos = {}, {}, {}
 	self.standins, self.gate_standins = {}, {} -- tiles / gates drawn plain while their picture downloads: image key
+	self.deco_waits = {}          -- decorations not drawn yet because their picture downloads: image key
 	self.packs_seen = packs.version
 	self.want = {}
 	self.targets = {}
@@ -154,7 +155,7 @@ function View:build_world()
 	self.c_nodes = s:layer(self.world, "nodes")
 	self.c_bit = s:layer(self.world, "bit")
 	self.tiles, self.gates, self.decos = {}, {}, {}
-	self.standins, self.gate_standins = {}, {}
+	self.standins, self.gate_standins, self.deco_waits = {}, {}, {}
 	self.first, self.last, self.g0, self.g1 = 1, 0, 1, 0
 	self.slot_of_level = {}
 	for k in pairs(self.targets) do self.targets[k] = nil end -- order-free: clears
@@ -457,9 +458,17 @@ function View:part_tag(holder, sg, x, y)
 	})
 end
 
+-- A decoration of a district the web build has not downloaded yet (client/packs.lua) is simply not drawn: the district
+-- shows without it and it appears when it arrives (packs_arrived). It is asked for at the priority of the district's
+-- own pictures, behind the tile and the gate the player is waiting for (Scene:image would ask for it first in line).
 function View:make_deco(seg, j)
 	local s = self.ui
 	local it = self.model.segments[seg].deco[j]
+	if packs.remote(it.image) and not packs.bytes(it.image) then
+		packs.want(it.image, packs.FOCUS)
+		self.deco_waits[key_of(seg, 100 + j)] = it.image
+		return false
+	end
 	local node = s:image(self.seg_layers[seg].deco, it.image, it.x, it.y, { scale = it.scale or 1 })
 	return node or false
 end
@@ -531,10 +540,12 @@ function View:sync_backdrop(off)
 		if not want[k] then
 			if node then s:clear(node) end
 			self.decos[k] = nil
+			self.deco_waits[k] = nil
 			changed = true
 		end
 	end
 	if changed then self.ui:release_images(self:keep_images()) end
+	for _, key in pairs(self.deco_waits) do packs.want(key, packs.FOCUS) end -- order-free: a failed download is retried (it waits its turn)
 	-- the colour behind the window follows the district in the middle of it
 	local seg = m:segment_at(off + vh / 2)
 	if seg ~= self.back_seg then
@@ -562,6 +573,13 @@ function View:packs_arrived()
 			if self.gates[seg] then s:clear(self.gates[seg]) end
 			self.gates[seg] = nil
 			self.gate_standins[seg] = nil
+			dropped = true
+		end
+	end
+	for k, key in pairs(self.deco_waits) do -- order-free: each decoration on its own
+		if packs.bytes(key) then
+			self.decos[k] = nil -- nothing was drawn for it: the next sync makes it, now with the picture
+			self.deco_waits[k] = nil
 			dropped = true
 		end
 	end

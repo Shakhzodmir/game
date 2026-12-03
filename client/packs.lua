@@ -22,7 +22,7 @@
 --   packs.remote(key)               --> true for a picture that is fetched, not read from the archive
 --   packs.bytes(key)                --> its bytes | nil (not here yet)
 --   packs.want(key, prio)           -- asks for it (prio: M.NOW on screen, M.FOCUS the player's district, M.NEXT ...)
---   packs.want_district(did, prio)  -- every remote picture of a district
+--   packs.want_district(did, prio)  -- every remote picture of a district (M.SHARED: the ones of no district)
 --   packs.want_music(did, prio)     -- every stem of the remote theme of a district (they are useful only together)
 --   packs.next_sound()              --> key, bytes of a music file that arrived (and is gone from here) | nil
 --   packs.reject(key)               -- the engine refused that music file: it counts as failed, asked for again later
@@ -39,6 +39,7 @@
 local M = {}
 
 M.NOW, M.FOCUS, M.NEXT, M.LATER = 1, 2, 3, 4
+M.SHARED = "*"                 -- the "district" of the pictures that belong to none (Bit's rarely seen frames): never released
 M.PARALLEL = 2                 -- requests at once (a slow link shares its speed among them)
 M.TRIES = 3                    -- attempts in a row before a file counts as failed
 M.PAUSE = 1.5                  -- seconds before the second attempt (doubles each time)
@@ -109,6 +110,12 @@ end
 function M.state(key)
 	local f = st.files[key]
 	return f and f.state or nil
+end
+
+-- The priority a queued or loading file is fetched at (M.NOW ... M.LATER), nil when it is not asked for.
+function M.priority(key)
+	local f = st.files[key]
+	return f and f.prio or nil
 end
 
 function M.bytes(key)
@@ -217,7 +224,8 @@ local function trim(keep_key)
 	while st.held > M.BUDGET do
 		local victim, vkey, vd, vused
 		for key, f in pairs(st.files) do -- order-free: the farthest, then the oldest, wins
-			if f.data and key ~= keep_key and not st.sounds[key] and t - (f.used or 0) > M.RECENT then
+			if f.data and key ~= keep_key and not st.sounds[key] and t - (f.used or 0) > M.RECENT
+				and not (st.images[key] and st.images[key].district == M.SHARED) then
 				local e = st.images[key]
 				local d = distance(e and e.district)
 				if d > 1 and (not vd or d > vd or (d == vd and (f.used or 0) < vused)) then

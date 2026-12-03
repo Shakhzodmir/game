@@ -18,6 +18,8 @@
 local app = require("client.app")
 local audio = require("client.audio")
 local anim = require("client.anim")
+local assets = require("client.assets")
+local packs = require("client.packs")
 
 local M = {}
 
@@ -108,12 +110,51 @@ function M.new(scene, parent, x, y, size, opts)
 	return self
 end
 
--- Puts the current frame on the node (nothing when it already shows it or its file is missing).
+-- The frames of the animation of a state that the web build downloads (animations marked `remote` in
+-- content/animations.json: client/packs.lua): lists made once from the registry, false when there are none.
+local remote_cache = {}
+local function remote_frames(state)
+	local list = remote_cache[state]
+	if list == nil then
+		list = false
+		local def = M.data().bit
+		local s = def.states[state]
+		local a = s and def.anims[s.anim]
+		if a and not a.images and a.prefix then
+			local keys = {}
+			for i = 1, a.frames do
+				local key = a.prefix .. i
+				local e = assets.image(key)
+				if e and e.remote then keys[#keys + 1] = key end
+			end
+			if #keys > 0 then list = keys end
+		end
+		remote_cache[state] = list
+	end
+	return list
+end
+
+-- A state with downloaded frames starts: all its frames are asked for together (behind what the screen waits for).
+local function want_frames(state)
+	if not packs.enabled() then return end
+	local list = remote_frames(state)
+	if list then
+		for i = 1, #list do packs.want(list[i], packs.FOCUS) end
+	end
+end
+
+-- Puts the current frame on the node (nothing when it already shows it or its file is missing: the picture that
+-- was showing stays until the frame is here, which is also the case of a downloaded frame that has not come yet).
 function Bit:_apply()
 	local p = self.player
 	self.mood = p.state
+	if self.asked ~= p.state then
+		self.asked = p.state
+		want_frames(p.state)
+	end
 	local key = p:image()
 	if key ~= self.shown then
+		if packs.remote(key) and not packs.bytes(key) then return end -- on its way (Scene:loose_texture would ask for it first in line)
 		local id = self.ui:loose_texture(key)
 		if id then
 			gui.set_texture(self.node, id)

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Animations as data (client/anim.lua plays them, client/bit.lua and screens/town/life.lua draw them). Frame pictures: `prefix` + n (loose images in assets/images/bit, 256x256, same ground line) or an explicit `images` list. The producer's drawings replace the procedural ones under the same names (tools/art/install_ready.py).",
+  "note": "Animations as data (client/anim.lua plays them, client/bit.lua and screens/town/life.lua draw them). Frame pictures: `prefix` + n (loose images in assets/images/bit, 256x256, same ground line) or an explicit `images` list. The producer's drawings replace the procedural ones under the same names (tools/art/install_ready.py). `remote`: true on an animation = its frames are not in the first download of the web build (tools/gen_defold.py makes them files in packs/, client/packs.lua fetches them in the background, client/bit.lua keeps the picture that was showing until a frame is here): only for animations the player does not see in the first minutes.",
   "bit": {
     "anims": {
       "idle_breathe": { "prefix": "bit/idle_breathe_", "frames": 4, "rest": 1, "fps": 3, "mode": "pingpong", "sway": { "kind": "breathe", "amp": 0.025, "period": 2.4 } },
@@ -9,10 +9,10 @@
       "listen":       { "prefix": "bit/listen_", "frames": 4, "fps": 4, "mode": "loop", "sway": { "kind": "rock", "amp": 4, "period": 1.6 } },
       "cheer":        { "prefix": "bit/cheer_", "frames": 6, "fps": 9, "mode": "once", "sway": { "kind": "none" },
                         "events": [ { "frame": 6, "sfx": "land", "gain": 0.5 } ] },
-      "surprised":    { "prefix": "bit/surprised_", "frames": 4, "fps": 6, "mode": "once", "sway": { "kind": "none" },
+      "surprised":    { "prefix": "bit/surprised_", "frames": 4, "fps": 6, "mode": "once", "remote": true, "sway": { "kind": "none" },
                         "events": [ { "frame": 2, "sfx": "tap", "gain": 0.6 } ] },
-      "sleepy":       { "prefix": "bit/sleepy_", "frames": 4, "fps": 1.6, "mode": "once", "loop_from": 3, "sway": { "kind": "breathe", "amp": 0.035, "period": 3.6 } },
-      "write":        { "prefix": "bit/write_", "frames": 6, "fps": 5, "mode": "loop", "sway": { "kind": "none" } },
+      "sleepy":       { "prefix": "bit/sleepy_", "frames": 4, "fps": 1.6, "mode": "once", "loop_from": 3, "remote": true, "sway": { "kind": "breathe", "amp": 0.035, "period": 3.6 } },
+      "write":        { "prefix": "bit/write_", "frames": 6, "fps": 5, "mode": "loop", "remote": true, "sway": { "kind": "none" } },
       "dance_a":      { "prefix": "bit/dance_a_", "frames": 6, "mode": "loop", "beats": 2, "sway": { "kind": "bounce", "amp": 0.07 } },
       "dance_b":      { "prefix": "bit/dance_b_", "frames": 6, "mode": "loop", "beats": 2, "sway": { "kind": "bounce", "amp": 0.07 } },
       "still_idle":   { "images": [ "bit/idle" ], "mode": "loop", "sway": { "kind": "breathe", "amp": 0.03, "period": 1.8 } },

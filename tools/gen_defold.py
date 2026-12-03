@@ -45,7 +45,7 @@ Atlas grouping:
           registry marks these images with also = {"meta"}.
   any other folder = an atlas named after the folder
 Loose images (not in any atlas): districts/**, backgrounds/**, bit/** (the
-mascot) and logo/**. They ship as custom resources (game.project) and
+mascot), logo/** and the map decorations map/deco_<district>_<n>. They ship as custom resources (game.project) and
 screens load only the ones on display with image.load + gui.new_texture, so
 the town holds one district's pictures instead of all of them, and a big
 picture used on one screen does not keep a whole atlas page in memory.
@@ -84,7 +84,10 @@ STUBS_DIR = GEN + "/stubs"             # one stub per remote track: a sound reso
 GAME_GROUPS = ("pieces", "specials", "blockers", "board", "fx")
 UI_GROUPS = ("ui", "icons")
 LOOSE_GROUPS = ("districts", "backgrounds", "bit", "logo", "mapbg", "notebook")  # custom resources, loaded on demand
-LOOSE_DIRS = tuple("/assets/images/" + g for g in LOOSE_GROUPS)
+MAP_DECO_PREFIX = "map/deco_"  # map/deco_<district>_<n>: loose too (see is_map_deco), though the map atlas is its folder
+# game.project's custom_resources lists these folders (the map folder also holds atlas images: web_custom_resources
+# leaves those out of the web archive)
+LOOSE_DIRS = tuple("/assets/images/" + g for g in LOOSE_GROUPS) + ("/assets/images/map",)
 MIN_BG = (720, 1280)  # backgrounds below this look soft on 3x phones
 
 # Nine-slice borders (left, top, right, bottom) when the images manifest has
@@ -325,8 +328,14 @@ def collect_images(warnings):
     return images
 
 
+def is_map_deco(key):
+    """A decoration of a district on the map (map/deco_<district>_<n>): the one kind of loose image that lives in a
+    folder (assets/images/map) which also holds atlas images."""
+    return key.startswith(MAP_DECO_PREFIX) and key.count("/") == 1
+
+
 def is_loose(key):
-    return key.split("/")[0] in LOOSE_GROUPS and "/" in key
+    return ("/" in key and key.split("/")[0] in LOOSE_GROUPS) or is_map_deco(key)
 
 
 def atlas_for(key):
@@ -390,6 +399,8 @@ def check_loose(images, dids, warnings):
         parts = key.split("/")
         if parts[0] == "districts" and parts[1] not in dids:
             warnings.append("image of a district that is not in content/districts.json: " + key)
+        if is_map_deco(key) and map_deco_district(key, dids) is None:
+            warnings.append("map decoration of a district that is not in content/districts.json: " + key)
         name = parts[-1]
         # the tiles of the map (mapbg/bg_*, 720 px wide, 1 logical px = 1 px) are drawn smaller than a full screen
         if parts[0] != "mapbg" and (parts[0] == "backgrounds" or name.startswith("bg")) and (e["w"] < MIN_BG[0] or e["h"] < MIN_BG[1]):
@@ -426,18 +437,64 @@ def check_custom_resources(warnings):
 # assets/images>, copied by tools/build_web.sh from the list WEB_PACKS) and client/packs.lua downloads it when the
 # player gets there. Its registry entry says remote = "packs/<path>?v=<content hash>" (a new picture is a new
 # address, so a release never shows a stale one from the browser's cache), bytes (the size, checked on arrival) and
-# district. Which district a picture belongs to comes from its key: districts/<id>/... and mapbg/<name>_<id> (the
-# map tile bg_<id>, the gate gate_<id>), so a district added later needs no code here. Other platforms keep every
-# picture in their archive: game.project lists the whole folders, and only the web build applies WEB_SETTINGS
-# (bob --settings), whose custom_resources leave the remote files out; its [glow] packs = 1 tells the game to fetch.
+# district. Which district a picture belongs to comes from its key: districts/<id>/... , mapbg/<name>_<id> (the
+# map tile bg_<id>, the gate gate_<id>) and map/deco_<id>_<n> (the decorations of the map), so a district added later
+# needs no code here. Other platforms keep every picture in their archive: game.project lists the whole folders, and
+# only the web build applies WEB_SETTINGS (bob --settings), whose custom_resources leave the remote files out; its
+# [glow] packs = 1 tells the game to fetch.
+#
+# The map decorations are loose images that live next to atlas images (the nodes and the dots of the map, in
+# assets/images/map): they are kept out of the map atlas (the decorations of districts the player has not reached
+# must not cost the first download: all 142 were 6.1 MB of the archive) and the web archive carries the loose ones of
+# the first district only. They are marked `lazy` in the registry: they are NOT in the pack of their district
+# (client/packs.lua prefetches that, and content/map.json draws no decoration at the moment): the map screen asks
+# for one when it is about to draw it.
 WEB_SETTINGS = GEN + "/web.settings"
 WEB_PACKS = GEN + "/web_packs.txt"
 PACKS_DIR = "packs"
+ANIMATIONS = "content/animations.json"
+SHARED_PACK = "*"  # the "district" of the remote pictures that belong to no district (Bit's frames): packs.SHARED
+
+
+def bit_remote_keys(warnings=None, images=None):
+    """Image keys of the frames of the Bit animations that content/animations.json marks `remote: true` (frames the
+    player does not see in the first minutes): files in packs/ in the web build, fetched in the background."""
+    data = load_json(rel(ANIMATIONS)) or {}
+    anims = (data.get("bit") or {}).get("anims") or {}
+    out = set()
+    for name in sorted(anims):
+        a = anims[name]
+        if not isinstance(a, dict) or a.get("remote") is not True:
+            continue
+        if isinstance(a.get("images"), list):
+            keys = [k for k in a["images"] if isinstance(k, str)]
+        elif isinstance(a.get("prefix"), str) and isinstance(a.get("frames"), int):
+            keys = ["%s%d" % (a["prefix"], i) for i in range(1, a["frames"] + 1)]
+        else:
+            keys = []
+        for k in keys:
+            if images is not None and k not in images:
+                if warnings is not None:
+                    warnings.append("animation %s is remote but its picture %s does not exist" % (name, k))
+            elif images is not None and not is_loose(k):
+                if warnings is not None:
+                    warnings.append("animation %s is remote but %s is not a loose image: left in the archive" % (name, k))
+            else:
+                out.add(k)
+    return out
+
+
+def map_deco_district(key, dids):
+    """District id of a map decoration map/deco_<district>_<n> (district ids hold underscores too), or None."""
+    m = re.match(r"^" + re.escape(MAP_DECO_PREFIX) + r"(.+)_[0-9]+$", key)
+    return m.group(1) if m and m.group(1) in dids else None
 
 
 def pack_district(key, dids):
     """District id a loose image belongs to (None: shared by every district)."""
     parts = key.split("/")
+    if is_map_deco(key):
+        return map_deco_district(key, dids)
     if parts[0] == "districts" and len(parts) >= 3:
         return parts[1]
     if parts[0] == "mapbg" and len(parts) == 2 and "_" in parts[1]:
@@ -466,14 +523,15 @@ def pack_order(key):
     return (rank, key)
 
 
-def plan_remote(images, dids):
-    """{image_key: {district, url, bytes}} of the loose images that are not in the web archive."""
+def plan_remote(images, dids, bit_remote=()):
+    """{image_key: {district, url, bytes, lazy}} of the loose images that are not in the web archive. Bit's frames of
+    the animations marked remote (bit_remote) belong to the shared pack SHARED_PACK."""
     first = dids[0] if dids else None
     out = {}
     for key in sorted(images):
         if not is_loose(key):
             continue
-        did = pack_district(key, dids)
+        did = SHARED_PACK if key in bit_remote else pack_district(key, dids)
         if did is None or did == first:
             continue
         path = images[key]["path"]
@@ -483,18 +541,22 @@ def plan_remote(images, dids):
             "district": did,
             "url": "%s/%s?v=%s" % (PACKS_DIR, path[len(IMAGES) + 1:], hashlib.sha1(data).hexdigest()[:10]),
             "bytes": len(data),
+            "lazy": is_map_deco(key),
         }
     return out
 
 
-def web_custom_resources(remote_paths):
+def web_custom_resources(remote_paths, atlas_paths=()):
     """game.project's custom_resources with every remote file left out: a folder that holds one is replaced by its
-    folders and files that hold none (the smallest such list)."""
+    folders and files that hold none (the smallest such list). The files of atlas images that lie in a listed folder
+    (the nodes of the map next to its decorations) are left out too: the archive holds them in their atlas."""
+    skip = set(remote_paths) | set(atlas_paths)
+
     def cover(relpath):
         full = rel(relpath)
         if not os.path.isdir(full):
-            return [] if relpath in remote_paths else ["/" + relpath]
-        if not any(p == relpath or p.startswith(relpath + "/") for p in remote_paths):
+            return [] if relpath in skip else ["/" + relpath]
+        if not any(p == relpath or p.startswith(relpath + "/") for p in skip):
             return ["/" + relpath]
         out = []
         for name in sorted(os.listdir(full)):
@@ -508,11 +570,11 @@ def web_custom_resources(remote_paths):
     return entries
 
 
-def web_settings_text(remote_paths):
+def web_settings_text(remote_paths, atlas_paths=()):
     # bob's settings parser takes no comment lines: the note that the file is generated is a key of [glow]
     return "\n".join([
         "[project]",
-        "custom_resources = " + ",".join(web_custom_resources(remote_paths)),
+        "custom_resources = " + ",".join(web_custom_resources(remote_paths, atlas_paths)),
         "",
         "[bootstrap]",
         "main_collection = /" + WEB_MAIN + "c",
@@ -925,7 +987,8 @@ def index_text(images, atlases, anims, fonts, sounds, guis, remote=None):
     L.append("\t},")
     L.append("\t-- atlas images {atlas, anim, w, h, slice9?, also? = {atlases holding a copy}};")
     L.append("\t-- loose images {file, w, h}; those the web archive leaves out also {remote = address relative to")
-    L.append("\t-- index.html, bytes, district} (client/packs.lua downloads them in the web build)")
+    L.append("\t-- index.html, bytes, district} (client/packs.lua downloads them in the web build); lazy = true: not")
+    L.append("\t-- prefetched with the pack of the district, the screen asks for it when it draws it (map decorations)")
     L.append("\timages = {")
     for key in sorted(images):
         e = images[key]
@@ -936,6 +999,8 @@ def index_text(images, atlases, anims, fonts, sounds, guis, remote=None):
             if r:
                 extra += ", remote = %s, bytes = %d, district = %s" % (
                     lua_string(r["url"]), r["bytes"], lua_string(r["district"]))
+                if r.get("lazy"):
+                    extra += ", lazy = true"
             L.append("\t\t[%s] = { file = %s, w = %d, h = %d%s }," % (
                 lua_string(key), lua_string(res_path(e["path"])), e["w"], e["h"], extra))
         else:
@@ -944,11 +1009,12 @@ def index_text(images, atlases, anims, fonts, sounds, guis, remote=None):
             L.append("\t\t[%s] = { atlas = %s, anim = %s, w = %d, h = %d%s }," % (
                 lua_string(key), lua_string(a), lua_string(anims[key]), e["w"], e["h"], extra))
     L.append("\t},")
-    L.append("\t-- the remote images of each district, in the order they are fetched (pack_order)")
+    L.append("\t-- the remote images of each district (not the lazy ones), in the order they are fetched (pack_order)")
     L.append("\tpacks = {")
     groups = {}
     for key in sorted(remote, key=pack_order):
-        groups.setdefault(remote[key]["district"], []).append(key)
+        if not remote[key].get("lazy"):
+            groups.setdefault(remote[key]["district"], []).append(key)
     for did in sorted(groups):
         L.append("\t\t[%s] = { %s }," % (lua_string(did), ", ".join(lua_string(k) for k in groups[did])))
     L.append("\t},")
@@ -1035,9 +1101,10 @@ def build_outputs(warnings, errors):
         mat = gui_materials(mats)
         guis[path] = (tex, mat)
         outputs[path] = gui_text(script, tex, sorted(fonts), mat, max_nodes).encode("utf-8")
-    remote = plan_remote(images, dids)
+    remote = plan_remote(images, dids, bit_remote_keys(warnings, images))
     remote_paths = {images[k]["path"] for k in remote}
-    outputs[WEB_SETTINGS] = web_settings_text(remote_paths).encode("utf-8")
+    atlas_paths = {images[k]["path"] for k in images if atlas_for(k) is not None}
+    outputs[WEB_SETTINGS] = web_settings_text(remote_paths, atlas_paths).encode("utf-8")
     remote_files = remote_paths | {r["path"] for r in sounds["remote"].values()}
     outputs[WEB_PACKS] = "".join(p + "\n" for p in sorted(remote_files)).encode("utf-8")
     outputs[INDEX] = index_text(images, atlases, anims, fonts, sounds, guis, remote).encode("utf-8")

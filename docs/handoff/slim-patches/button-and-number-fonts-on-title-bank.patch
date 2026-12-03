@@ -1,0 +1,15 @@
+diff --git a/tools/gen_defold.py b/tools/gen_defold.py
+index b6bc443..d9ab15d 100644
+--- a/tools/gen_defold.py
++++ b/tools/gen_defold.py
+@@ -110,8 +110,8 @@ FONT_FALLBACK = ("Nunito-Black.ttf", "Nunito-Bold.ttf", "Rubik-Bold.ttf")
+ BUILTIN_FONT = "/builtins/fonts/vera_mo_bd.ttf"
+ FONT_SPECS = {
+     "title": ("Nunito-Black.ttf", 72, 3.5, 0.28, 3, -4.0),
+-    "button": ("Nunito-Black.ttf", 44, 2.2, 0.24, 2, -2.5),
+-    "number": ("Nunito-Black.ttf", 40, 2.2, 0.24, 2, -2.5),
++    "button": ("Nunito-Black.ttf", 72, 3.5, 0.28, 3, -4.0),
++    "number": ("Nunito-Black.ttf", 72, 3.5, 0.28, 3, -4.0),
+     "body": ("Nunito-Bold.ttf", 32, 0.0, 0.0, 0, 0.0),
+     "small": ("Nunito-Bold.ttf", 24, 0.0, 0.0, 0, 0.0),
+     # Korean (client/ui.lua picks "<name>_ko" for the ko language and for any text that holds Hangul), cut by
