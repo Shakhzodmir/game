@@ -16,6 +16,8 @@ jobs:
         run: ./tools/test.sh
       - name: Browser bridge of the sign-in (fake page and fake SDK, no network)
         run: node tools/qa/auth_js_check.mjs && node tools/qa/auth_gesture_check.mjs && node tools/qa/auth_oidc_check.mjs && node tools/qa/auth_flows_check.mjs && node tools/qa/auth_test_page_check.mjs
+      - name: Service worker and "Download the whole game" page script (fake browser, no network)
+        run: node tools/qa/sw_logic_check.mjs && node tools/qa/offline_js_check.mjs
       - name: Generated Defold resources are up to date and the assets consistent
         run: python3 tools/gen_defold.py --check
 
@@ -72,3 +74,52 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "Web build of ${GITHUB_SHA}"
           git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+
+  preview:
+    name: Publish a preview of the site to gh-pages/preview
+    needs: web
+    # A push to the branch site-preview puts its build under /game/preview/ of the live site
+    # (https://shakhzodmir.github.io/game/preview/), so that it can be tried in a real browser on the real GitHub Pages
+    # BEFORE a release. Only the folder preview/ of the gh-pages branch is replaced; the game at the root is not touched:
+    # the worker of the root (scope /game/) passes /game/preview/ through, the worker of the preview (scope /game/preview/)
+    # keeps its own stores (web/packs_sw.js). The publishing job above may wipe preview/ at the next release: that is fine.
+    # The branch is fetched, changed and pushed WITHOUT force; when the release job pushed meanwhile, the step starts again.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/site-preview'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages-preview
+      cancel-in-progress: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: glow-web
+          path: dist
+      - name: Replace preview/ on the gh-pages branch, keep the rest of it
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          bundle="$(dirname "$(find dist -name index.html | head -1)")"
+          test ! -e "$bundle/DEBUG_BUILD_DO_NOT_PUBLISH"
+          repo="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for attempt in 1 2 3 4 5; do
+            rm -rf site
+            git clone -q --depth 1 --branch gh-pages "$repo" site
+            rm -rf site/preview
+            mkdir -p site/preview
+            cp -R "$bundle"/. site/preview/
+            echo "preview of ${GITHUB_SHA}" > site/preview/PREVIEW.txt
+            touch site/.nojekyll
+            cd site
+            git add -A
+            if git diff --cached --quiet; then echo "preview/ is already up to date"; exit 0; fi
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com"               commit -q -m "Preview of ${GITHUB_SHA}"
+            if git push -q "$repo" gh-pages; then exit 0; fi
+            echo "push refused (the branch moved): attempt $attempt"
+            cd ..
+            sleep $((attempt * 5))
+          done
+          echo "could not publish the preview" >&2
+          exit 1
