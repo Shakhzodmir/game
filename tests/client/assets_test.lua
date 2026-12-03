@@ -22,7 +22,9 @@ describe("client.assets and the generated index", function()
 				assert_eq(e.atlas, nil, key)
 				assert_true(e.file == "/assets/images/" .. key .. ".png" or e.file == "/assets/images/" .. key .. ".jpg", key .. " -> " .. e.file)
 				local top = string.match(key, "^([^/]+)/")
-				assert_true(top == "districts" or top == "backgrounds" or top == "bit" or top == "logo" or top == "mapbg" or top == "notebook", key)
+				-- (and the decorations of the map, which share their folder with the atlas images of the map)
+				assert_true(top == "districts" or top == "backgrounds" or top == "bit" or top == "logo" or top == "mapbg" or top == "notebook"
+					or string.match(key, "^map/deco_") ~= nil, key)
 			else
 				local atlas = index.atlases[e.atlas]
 				assert_true(atlas ~= nil, key .. " -> missing atlas " .. tostring(e.atlas))

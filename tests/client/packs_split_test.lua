@@ -33,6 +33,10 @@ local function owner(key, set)
 		local did = rest:match("^[^_]+_(.+)$")
 		if did and set[did] then return did end
 	end
+	if top == "map" then -- the decorations of the map: map/deco_<district>_<n> (the nodes and dots are shared atlas images)
+		local did = rest:match("^deco_(.+)_%d+$")
+		if did and set[did] then return did end
+	end
 	return nil
 end
 
@@ -115,8 +119,48 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 			end
 		end
 		for key, e in pairs(index.images) do
-			if e.remote then assert_true(seen[key], key .. " is in no pack") end
+			if e.remote and not e.lazy then assert_true(seen[key], key .. " is in no pack") end
+			if e.lazy then
+				assert_true(e.remote ~= nil and key:match("^map/deco_") ~= nil, key .. ": only a remote map decoration is lazy")
+				assert_eq(seen[key], nil, key .. ": a lazy picture is not prefetched with its district")
+			end
 		end
+	end)
+
+	it("keeps the map decorations out of the map atlas: loose images, remote and lazy for every district but the first", function()
+		local decos, kept, remote, pieces = 0, 0, 0, 0
+		for key, e in pairs(index.images) do
+			local did = key:match("^map/deco_(.+)_%d+$")
+			if did then
+				decos = decos + 1
+				assert_true(set[did] == true, key .. ": a district of content/districts.json")
+				assert_true(e.file ~= nil and e.atlas == nil, key .. " is a loose image, not an atlas image")
+				if did == first then
+					kept = kept + 1
+					assert_eq(e.remote, nil, key .. ": the first district keeps its decorations in the archive")
+					assert_eq(e.lazy, nil, key)
+				else
+					remote = remote + 1
+					assert_true(e.remote ~= nil and e.lazy == true, key .. " is remote and lazy")
+					assert_eq(e.district, did, key)
+				end
+			elseif key:match("^map/") then
+				pieces = pieces + 1
+				assert_eq(e.atlas, "map", key .. ": the shared map pieces stay in the map atlas")
+			end
+		end
+		assert_true(kept > 0 and remote > 0 and pieces > 0, "decorations of the first district, of the others, and shared pieces")
+		assert_true(decos == kept + remote)
+		for _, anim in ipairs(index.atlases.map.anims) do
+			assert_eq(anim:find("deco", 1, true), nil, "the map atlas holds no decoration: " .. anim)
+		end
+	end)
+
+	it("derives all of it from content/districts.json: another first district, another split (the generator's own functions)", function()
+		local p = assert(io.popen("python3 -I tests/client/packs_split_probe.py 2>&1"))
+		local out = p:read("*a")
+		p:close()
+		assert_true(out:find("packs_split_probe: ok", 1, true) ~= nil, out)
 	end)
 
 	it("assets/gen/web.settings keeps the remote files out of the archive and every other loose image in", function()
@@ -131,6 +175,10 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 				else
 					assert_true(covered(e.file, entries), e.file .. " must be in the web archive")
 				end
+			else
+				-- an atlas image that lies in a listed folder (the nodes and dots of the map): the archive holds it in its atlas
+				local path = "/assets/images/" .. key .. ".png"
+				assert_false(covered(path, entries), path .. " is in an atlas: it must not ride along as a loose file")
 			end
 		end
 		-- bob reads no comment lines in a settings file
@@ -176,7 +224,7 @@ describe("web build split of the loose images (tools/gen_defold.py)", function()
 	it("game.project keeps whole folders: other platforms and the tests read every picture from the archive", function()
 		local gp = assert(read("game.project")):gsub("\r", "")
 		local list = gp:match("custom_resources = ([^\n]*)")
-		for _, dir in ipairs({ "/assets/images/districts", "/assets/images/mapbg" }) do
+		for _, dir in ipairs({ "/assets/images/districts", "/assets/images/mapbg", "/assets/images/map" }) do
 			assert_true(("," .. list .. ","):find("," .. dir .. ",", 1, true) ~= nil, dir)
 		end
 	end)

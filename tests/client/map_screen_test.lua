@@ -576,4 +576,105 @@ describe("screens/map/map.gui_script with a long map (synthetic data)", function
 			end)
 		end)
 	end
+
+	-- the web build downloads the decorations of every district but the first one (client/packs.lua, registry `lazy`)
+	it("in the web build leaves a district's decorations out while they download and draws them when they come", function()
+		local calls = {}
+		local base = "https://host/game/"
+		with_levels(120, { setup = function(app)
+			G.win(app, 50)
+			local assets = require("client.assets")
+			require("client.packs").init({
+				base = base, clock = function() return 0 end,
+				images = assets.index.images, groups = assets.index.packs,
+				request = function(url, done) calls[#calls + 1] = { url = url, done = done } end,
+			})
+		end }, function(c)
+			local packs = require("client.packs")
+			local assets = require("client.assets")
+			local v = c.map.self.m.view
+			local by_url = {}
+			for key, e in pairs(assets.index.images) do
+				if e.remote then by_url[base .. e.remote] = e end -- order-free: a lookup table
+			end
+			local function waits()
+				local n, keys = 0, {}
+				for k, key in pairs(v.deco_waits) do -- order-free: a count and a set
+					n = n + 1
+					keys[k] = key
+				end
+				return n, keys
+			end
+			local n, keys = waits()
+			assert_true(n > 0, "the decorations of the player's district are not drawn while they download")
+			for k, key in pairs(keys) do -- order-free
+				local e = assets.image(key)
+				assert_true(e.remote ~= nil and e.lazy == true, key .. " is remote and lazy")
+				assert_eq(v.decos[k], false, key .. ": no node yet, and not asked for again by the picture loader")
+				assert_eq(packs.state(key) ~= nil, true, key .. " is asked for")
+				assert_eq(v.ui.images[key], nil, key .. " is not on the GPU")
+			end
+			-- the first district's decorations are loose files of the archive: drawn at once, nothing to wait for
+			local first_seg = v.model.segments[1]
+			for j, it in ipairs(first_seg.deco) do
+				assert_eq(assets.image(it.image).remote, nil, it.image .. " is in the archive")
+			end
+			-- the downloads arrive, a few at a time
+			local answered = 0
+			for _ = 1, 80 do
+				packs.update()
+				for _, call in ipairs(calls) do
+					if not call.answered then
+						call.answered = true
+						local e = by_url[call.url]
+						call.done(200, string.rep("x", e.bytes))
+						answered = answered + 1
+					end
+				end
+				if waits() == 0 then break end
+				c.step(1)
+			end
+			c.step(3)
+			local left = waits()
+			assert_eq(left, 0, "every decoration came and is drawn again")
+			for k, key in pairs(keys) do -- order-free
+				assert_true(v.decos[k], key .. " has its node now")
+				assert_true(v.ui.images[key] ~= nil, key .. " is decoded and on the GPU")
+			end
+			assert_same(c.E.audit(), {})
+		end)
+		require("client.packs")._reset()
+	end)
+
+	it("asks for the decorations behind the tile and the gate the player waits for", function()
+		local calls = {}
+		with_levels(120, { setup = function(app)
+			G.win(app, 50)
+			local assets = require("client.assets")
+			require("client.packs").init({
+				base = "https://host/game/", clock = function() return 0 end,
+				images = assets.index.images, groups = assets.index.packs,
+				request = function(url, done) calls[#calls + 1] = { url = url, done = done } end,
+			})
+		end }, function(c)
+			local packs = require("client.packs")
+			local assets = require("client.assets")
+			local v = c.map.self.m.view
+			local seg = v.model:segment_at(v.model:node(51).y)
+			local sg = v.model.segments[seg]
+			assert_true(next(v.deco_waits) ~= nil, "decorations are waiting")
+			packs.update() -- the downloads start: two at a time, the lowest priority number first
+			assert_eq(#calls, 2)
+			local first = {}
+			for _, call in ipairs(calls) do first[call.url] = true end
+			assert_true(first["https://host/game/" .. assets.image(sg.bg).remote], "the tile of the player's district goes first")
+			assert_true(first["https://host/game/" .. assets.image(sg.gate).remote], "then its gate")
+			for _, key in pairs(v.deco_waits) do -- order-free
+				assert_true(first["https://host/game/" .. assets.image(key).remote] == nil, key .. " waits for them")
+			end
+			assert_true(c.map:stats().nodes > 0, "the map draws its nodes meanwhile")
+			assert_same(c.E.audit(), {})
+		end)
+		require("client.packs")._reset()
+	end)
 end)

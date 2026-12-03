@@ -1,5 +1,5 @@
 [project]
-custom_resources = /content,/assets/images/districts/cafe,/assets/images/backgrounds,/assets/images/bit,/assets/images/logo,/assets/images/mapbg/bg_cafe.png,/assets/images/mapbg/gate_cafe.png,/assets/images/notebook
+custom_resources = /content,/assets/images/districts/cafe,/assets/images/backgrounds,/assets/images/bit,/assets/images/logo,/assets/images/map/deco_cafe_1.png,/assets/images/map/deco_cafe_2.png,/assets/images/map/deco_cafe_3.png,/assets/images/map/deco_cafe_4.png,/assets/images/map/deco_cafe_5.png,/assets/images/map/deco_cafe_6.png,/assets/images/mapbg/bg_cafe.png,/assets/images/mapbg/gate_cafe.png,/assets/images/notebook
 
 [bootstrap]
 main_collection = /assets/gen/web_main.collectionc
