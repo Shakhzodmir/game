@@ -240,7 +240,7 @@ async function noteStatus(h, r) {
 }
 async function goOffline(h, off) {
 	await h.ctx.setOffline(off);
-	if (site) site.setDown(off);
+	if (site && !process.env.NO_CUT) site.setDown(off);      // NO_CUT=1: only the browser's own offline switch (as against a real site)
 }
 
 function release(workDirBundle) {
@@ -373,38 +373,47 @@ async function chainC() {
 	console.log('\n== chain C: a half-filled / corrupt store from the broken release');
 	const h = await openProfile('C', true);
 	try {
-		// a page of the site that does not start the game: register the worker by hand, then spoil the stores
+		// a page of the site that does not start the game. The stores the broken release left are there BEFORE the new worker
+		// arrives (it deletes the old ones when it activates); the corrupt store under the NEW name is made once it is active
 		await h.page.goto(base + 'privacy.html', { waitUntil: 'domcontentloaded', timeout: 60000 });
+		const scope = base;
+		const scopePath = new URL(base).pathname;
+		const old = await h.page.evaluate(async ({ scope, scopePath }) => {
+			const j = (o) => new Response(typeof o === 'string' ? o : JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
+			// what the broken release left under its own name (and, for a preview, the same under the preview's name): a list that is
+			// not complete, an order that names it, half of a file
+			for (const name of ['glow-shell-1', 'glow-shell-1@/game/preview/']) {
+				const c = await caches.open(name);
+				await c.put(scope + '__shell/aaaa', j({ v: 1, build: 'aaaa', files: { 'index.html': 'deadbeef', 'GLOW.wasm': 'cafebabe' } }));
+				await c.put(scope + '__shell/order', j(['aaaa']));
+				await c.put(scope + '__file/index.html?sha=deadbeef', new Response('<html>half a page', { headers: { 'Content-Type': 'text/html' } }));
+			}
+			return (await caches.keys()).join(', ');
+		}, { scope, scopePath }).catch((e) => 'could not spoil: ' + e.message);
 		await h.page.evaluate(() => navigator.serviceWorker.register('packs_sw.js'));
 		const st0 = await swStatus(h.page);
-		const scope = base;
 		const names = (st0 && st0.names) || { shell: 'glow-shell-2' };
 		const spoil = await h.page.evaluate(async ({ scope, shellName }) => {
 			const j = (o) => new Response(typeof o === 'string' ? o : JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
-			const out = [];
-			// 1. what the broken release left under its own name: a list that is not complete, an order that names it
-			const old = await caches.open('glow-shell-1');
-			await old.put(scope + '__shell/aaaa', j({ v: 1, build: 'aaaa', files: { 'index.html': 'deadbeef', 'GLOW.wasm': 'cafebabe' } }));
-			await old.put(scope + '__shell/order', j(['aaaa']));
-			await old.put(scope + '__file/index.html?sha=deadbeef', new Response('<html>half a page', { headers: { 'Content-Type': 'text/html' } }));
-			out.push('glow-shell-1 holds a partial list');
-			// 2. a corrupt store under the NEW name: an order that is not JSON, a list without files, a file whose bytes do not match its hash
+			// a corrupt store under the NEW name: an order that is not JSON, a list without files, a file whose bytes do not match its hash
 			const cur = await caches.open(shellName);
 			await cur.put(scope + '__shell/order', j('{not json'));
 			await cur.put(scope + '__shell/bbbb', j({ v: 1, build: 'bbbb' }));
 			await cur.put(scope + '__shell/cccc', j({ v: 1, build: 'cccc', files: { 'index.html': 'f00dfeed' } }));
 			await cur.put(scope + '__file/index.html?sha=f00dfeed', new Response('<html>this is not the page', { headers: { 'Content-Type': 'text/html' } }));
-			out.push(shellName + ' holds garbage');
-			return out;
-		}, { scope, shellName: names.shell }).catch((e) => ['could not spoil the store: ' + e.message]);
-		console.log('     ' + spoil.join('; '));
+			return shellName + ' holds garbage';
+		}, { scope, shellName: names.shell }).catch((e) => 'could not spoil the new store: ' + e.message);
+		console.log('     before the worker: ' + old + '; after it: ' + spoil);
 		let r = await visit(h, 'C1 first visit with the spoiled store');
 		const kept = r.ok ? await waitKept(h) : null;
 		if (kept && kept.late) { r.ok = false; r.notes.push('the store did not heal in ' + KEEP_S + ' s'); }
 		const left = await h.page.evaluate(async () => (await caches.keys())).catch(() => []);
 		r.cacheNames = left;
-		if (!atPreview && left.includes('glow-shell-1')) { r.ok = false; r.notes.push('the old shell cache glow-shell-1 was not deleted'); }
-		if (atPreview && !left.includes('glow-shell-1')) { r.ok = false; r.notes.push('the preview worker deleted the ROOT game\'s cache glow-shell-1'); }
+		// the worker of a scope deletes the old shell stores of its OWN scope: the root worker glow-shell-1, a preview worker glow-shell-1@<its scope>
+		const mine = atPreview ? 'glow-shell-1@/game/preview/' : 'glow-shell-1';
+		const other = atPreview ? 'glow-shell-1' : 'glow-shell-1@' + '/game/preview/';
+		if (left.includes(mine)) { r.ok = false; r.notes.push('the old shell store ' + mine + ' was not deleted by the worker of this scope'); }
+		if (!left.includes(other)) { r.ok = false; r.notes.push('the worker of this scope deleted ' + other + ', which is another scope' + String.fromCharCode(39) + 's store'); }
 		await noteStatus(h, r);
 		show(r);
 		await goOffline(h, true);
