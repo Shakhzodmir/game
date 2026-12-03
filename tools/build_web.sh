@@ -59,6 +59,8 @@ echo "remote pictures and music: $packs files in $out/packs"
 cp web/packs_sw.js "$out/"
 # accounts (WP-10): the browser bridge and the public provider configuration sit next to index.html
 cp web/auth_config.js web/glow_auth.js "$out/"
+# "Download the whole game" (the settings window; client/offline.lua): the page script that fetches every remote file
+cp web/glow_offline.js "$out/"
 # the phone-side check of the sign-in with Google (https://shakhzodmir.github.io/game/auth_test.html): runs the same Firebase
 # calls in a separate app instance and shows what the browser does, step by step. Next to it: our own sign-in with Google
 # (glow_oidc.js, the shared core, and auth_return.html, the page Google sends the player back to; its address is registered

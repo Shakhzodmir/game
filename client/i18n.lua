@@ -869,6 +869,14 @@ local S = {
 	["settings.lang_ru"] = { en = "Русский", ru = "Русский" },
 	["settings.lang_ko"] = { en = "한국어", ru = "한국어" },
 	["settings.version"] = { en = "Version {v}", ru = "Версия {v}" },
+	-- "Download the whole game" (web build only; client/offline.lua): {size} is "58 MB", {pct} a whole number
+	["settings.offline_title"] = { en = "Download the whole game", ru = "Скачать всю игру" },
+	["settings.offline_left"] = { en = "{size} to download, then no connection is needed", ru = "Осталось скачать {size}, и связь больше не нужна" },
+	["settings.offline_running"] = { en = "Downloading… {pct}%", ru = "Скачиваем… {pct}%" },
+	["settings.offline_done"] = { en = "Downloaded: the game works with no connection", ru = "Скачано: игра работает без связи" },
+	["settings.offline_failed"] = { en = "No connection, try later", ru = "Нет связи, попробуйте позже" },
+	["settings.offline_space"] = { en = "Not enough space on the device", ru = "Не хватает места на устройстве" },
+	["settings.offline_mb"] = { en = "{n} MB", ru = "{n} МБ" },
 	["settings.reset"] = { en = "Reset progress", ru = "Сбросить прогресс" },
 	["settings.reset_title"] = { en = "Reset progress?", ru = "Сбросить прогресс?" },
 	["settings.reset_text"] = {

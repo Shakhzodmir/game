@@ -3,7 +3,8 @@
 -- language (auto / English / Russian / Korean), the account (a guest sees a green "Sign in / Create account"
 -- button, a signed-in player a row with the account; both open gui/account.lua), the save code rows (copy it, or enter
 -- one and replace the progress after a confirmation: hidden since the cloud save, shown by five taps on the version or by
--- params.codes), reset progress (with a confirmation)
+-- params.codes), "Download the whole game" (web build only: a button, then a percentage, then "downloaded"; the
+-- logic is client/offline.lua), reset progress (with a confirmation)
 -- and the version. Every value goes through app.set_setting (the meta
 -- validates it, the save follows).
 
@@ -15,14 +16,16 @@ local platform = require("client.platform")
 local kit = require("gui.kit")
 local account = require("client.account")
 local auth = require("client.services.auth")
+local offline = require("client.offline")
 
 local M = {}
 
 local W = 640
 -- the height of the window: a guest has the sign-in button and a note, a signed-in player one row; the hidden
--- service rows (save codes, reset: five taps on the version) add their own
-local function height(guest, codes)
-	return 1154 - (guest and 0 or 72) + (codes and 232 + 110 or 0)
+-- service rows (save codes, reset: five taps on the version) add their own; the web build adds the download row
+local OFFLINE_H = 130
+local function height(guest, codes, off)
+	return 1154 - (guest and 0 or 72) + (codes and 232 + 110 or 0) + (off and OFFLINE_H or 0)
 end
 
 -- The choices come from the meta's config (views.settings); these are their labels. A choice the meta
@@ -91,6 +94,42 @@ local function row_button(e, body, y, icon, text, on_click, target)
 	s:image(b.node, "ui/icons/chevron", -LEFT - 44, 4, { w = 30, h = 30 })
 	if target then e:target(target, 0, y) end
 	return b
+end
+
+-- "Download the whole game" (web build): the size still to download on a button; a bar with the percentage while it runs;
+-- "downloaded" when everything is here; "no connection, try later" (a new press resumes where it stopped) or "no space".
+-- `y` is the top of the block; the block is OFFLINE_H high.
+local function offline_block(e, body, y)
+	local s = e.ui
+	local snap = offline.snapshot()
+	local cy = y - 42
+	local left = i18n.t("settings.offline_mb", { n = offline.mb(snap.remaining) })
+	local function caption_line()
+		s:text(body, i18n.t("settings.offline_left", { size = left }), 0, cy - 62, { font = "small", size = 22, color = "text_soft", max_width = CARD_W - 30 })
+	end
+	if snap.state == "running" then
+		s:round(body, 0, cy, CARD_W + 4, 84, "#E7DDF2", { radius = 40 })
+		s:round(body, 0, cy, CARD_W, 80, "#F5EEFF", { radius = 38 })
+		local w = math.max(80, math.floor(CARD_W * snap.percent / 100))
+		s:round(body, LEFT + w / 2, cy, w, 80, "#C9B3F5", { radius = 38 })
+		s:text(body, i18n.t("settings.offline_running", { pct = snap.percent }), 0, cy + 2, { font = "button", size = 28, color = "text", max_width = CARD_W - 60 })
+		e:target("offline", 0, cy)
+		caption_line()
+	elseif snap.state == "done" then
+		s:round(body, 0, cy, CARD_W + 4, 84, "#CDEBD3", { radius = 40 })
+		s:round(body, 0, cy, CARD_W, 80, "#EAF8EC", { radius = 38 })
+		kit.icon(e, body, "ui/icons/check", LEFT + 52, cy, 50, "lavender")
+		s:text(body, i18n.t("settings.offline_done"), LEFT + 92, cy + 2, { font = "button", size = 25, color = "text", pivot = gui.PIVOT_W, max_width = CARD_W - 130 })
+		e:target("offline", 0, cy)
+	else
+		local key, icon = "settings.offline_title", "ui/icons/import"
+		if snap.state == "failed" then key, icon = "settings.offline_failed", "ui/icons/retry"
+		elseif snap.state == "space" then key = "settings.offline_space" end
+		row_button(e, body, cy, icon, i18n.t(key), function()
+			if offline.start() then e:rebuild() end
+		end, "offline")
+		if snap.state ~= "scanning" then caption_line() end
+	end
 end
 
 local function reset(e)
@@ -178,7 +217,13 @@ function M.build(e)
 	local s = e.ui
 	local v = views.settings(app.meta)
 	local codes = (e.params and e.params.codes) or e.state.codes
-	local body, hh = kit.panel(e, W, height(auth.user() == nil, codes),
+	-- the web build: ask the page what is held already, once per opening of the window
+	if not e.state.offline_asked then
+		e.state.offline_asked = true
+		offline.refresh()
+	end
+	local off = offline.available()
+	local body, hh = kit.panel(e, W, height(auth.user() == nil, codes, off),
 		{ title = { key = "settings.title" }, title_icon = "ui/icons/settings", inline_title = true, fit = true })
 	local y = hh - 130
 
@@ -236,6 +281,12 @@ function M.build(e)
 	row_button(e, body, y - 52, "ui/icons/lock", i18n.t("account.privacy_link"), function() account.open_privacy() end, "privacy")
 	y = y - 94
 
+	-- download the whole game (web build only)
+	if off then
+		offline_block(e, body, y - 6)
+		y = y - OFFLINE_H
+	end
+
 	-- save code: the progress lives in the cloud now, so the two rows are hidden (five taps on the version show them)
 	if codes then
 		y = y - 18
@@ -268,6 +319,15 @@ function M.build(e)
 	end })
 	gui.set_color(vb.node, vmath.vector4(1, 1, 1, 0))
 	e:target("version", 0, -hh + 34)
+end
+
+-- the status of a running download is read about once a second; the row follows (not while a slider is dragged)
+function M.update(e, dt)
+	if not offline.available() then return end
+	e.offline_clock = (e.offline_clock or 0) + dt
+	if e.offline_clock < offline.POLL then return end
+	e.offline_clock = 0
+	if offline.poll() and not e.dragging then e:rebuild() end
 end
 
 function M.on_input(e, action_id, action)

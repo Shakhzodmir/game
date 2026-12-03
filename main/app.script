@@ -30,6 +30,7 @@ local ads = require("client.services.ads")
 local auth = require("client.services.auth")
 local cloud = require("client.cloud")
 local packs = require("client.packs")
+local offline = require("client.offline")
 local assets = require("client.assets")
 local level_sky = require("client.level_sky")
 
@@ -91,6 +92,13 @@ local function init_packs(self)
 	})
 	self.pack_order = {}
 	for i, d in ipairs(app.district_list or {}) do self.pack_order[i] = d.id end
+end
+
+-- "Download the whole game" (gui/settings.lua, client/offline.lua): the page's own script (web/glow_offline.js) fetches every
+-- remote file through the service worker; this script only hands it the registry's list of addresses (no bytes in Lua)
+local function init_offline()
+	if not (platform.is_html5() and html5 and html5.run and config_on("glow.packs")) then return end
+	offline.init({ web = true, run = html5.run, files = offline.files_from_index(assets.index) })
 end
 
 -- The district the town builds and the district of the level to play (they differ while the player is ahead with
@@ -433,6 +441,7 @@ function init(self)
 	cloud.start()
 	-- the pictures of the player's district start coming during the splash
 	init_packs(self)
+	init_offline()
 	prefetch(self)
 
 	self.busy = false
