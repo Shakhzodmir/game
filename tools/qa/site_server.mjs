@@ -3,6 +3,7 @@
 //   - every response carries Cache-Control: max-age=600 and an ETag that changes when the file's mtime changes
 //     (GitHub Pages gives every file a new ETag at each release), text files are gzipped (Vary: Accept-Encoding),
 //   - an optional random delay before each response (a real network is never instant: the first offline test lacked it),
+//   - an optional speed limit (rate, bytes a second), so a first visit lasts as long as on a slow link,
 //   - a switch that cuts the connection (no connection at all), and a log of every request with the bytes sent.
 //
 //   import { startSite } from './site_server.mjs';
@@ -22,9 +23,9 @@ const TYPES = {
 };
 const GZIP = new Set(['html', 'js', 'mjs', 'json', 'css', 'webmanifest', 'txt']);
 
-export async function startSite({ mounts, port = 0, latency = [0, 0], host = '127.0.0.1' }) {
+export async function startSite({ mounts, port = 0, latency = [0, 0], rate = 0, host = '127.0.0.1' }) {
 	const sorted = mounts.slice().sort((a, b) => b[0].length - a[0].length);
-	const state = { down: false, latency, log: [], blockPrefix: null };
+	const state = { down: false, latency, rate, log: [], blockPrefix: null };
 	const sockets = new Set();
 	const server = http.createServer((q, s) => {
 		const t0 = Date.now();
@@ -53,8 +54,18 @@ export async function startSite({ mounts, port = 0, latency = [0, 0], host = '12
 				if (GZIP.has(ext) && /\bgzip\b/.test(q.headers['accept-encoding'] || '')) { body = zlib.gzipSync(body); h['Content-Encoding'] = 'gzip'; }
 				h['Content-Length'] = body.length;
 				s.writeHead(200, h);
-				s.end(body);
 				note(200, body.length);
+				if (!state.rate) { s.end(body); return; }
+				// a slow link: the body goes out in slices at `rate` bytes a second (a download of tens of MB takes a minute)
+				const slice = 16384;
+				let at = 0;
+				const next = () => {
+					if (s.destroyed || state.down) { s.destroy(); return; }
+					s.write(body.subarray(at, at + slice));
+					at += slice;
+					if (at >= body.length) s.end(); else setTimeout(next, slice / state.rate * 1000);
+				};
+				next();
 				return;
 			}
 			s.writeHead(404, { 'Content-Type': 'text/html' });
@@ -73,6 +84,7 @@ export async function startSite({ mounts, port = 0, latency = [0, 0], host = '12
 		url: 'http://localhost:' + actual,
 		setDown(v) { state.down = !!v; if (v) for (const c of sockets) c.destroy(); },
 		setLatency(lo, hi) { state.latency = [lo, hi]; },
+		setRate(bytesPerSecond) { state.rate = bytesPerSecond; },
 		block(prefix) { state.blockPrefix = prefix; },
 		take() { const l = state.log; state.log = []; return l; },
 		close() { for (const c of sockets) c.destroy(); return new Promise((r) => server.close(r)); },
