@@ -452,6 +452,36 @@ def check_custom_resources(warnings):
 WEB_SETTINGS = GEN + "/web.settings"
 WEB_PACKS = GEN + "/web_packs.txt"
 PACKS_DIR = "packs"
+ANIMATIONS = "content/animations.json"
+SHARED_PACK = "*"  # the "district" of the remote pictures that belong to no district (Bit's frames): packs.SHARED
+
+
+def bit_remote_keys(warnings=None, images=None):
+    """Image keys of the frames of the Bit animations that content/animations.json marks `remote: true` (frames the
+    player does not see in the first minutes): files in packs/ in the web build, fetched in the background."""
+    data = load_json(rel(ANIMATIONS)) or {}
+    anims = (data.get("bit") or {}).get("anims") or {}
+    out = set()
+    for name in sorted(anims):
+        a = anims[name]
+        if not isinstance(a, dict) or a.get("remote") is not True:
+            continue
+        if isinstance(a.get("images"), list):
+            keys = [k for k in a["images"] if isinstance(k, str)]
+        elif isinstance(a.get("prefix"), str) and isinstance(a.get("frames"), int):
+            keys = ["%s%d" % (a["prefix"], i) for i in range(1, a["frames"] + 1)]
+        else:
+            keys = []
+        for k in keys:
+            if images is not None and k not in images:
+                if warnings is not None:
+                    warnings.append("animation %s is remote but its picture %s does not exist" % (name, k))
+            elif images is not None and not is_loose(k):
+                if warnings is not None:
+                    warnings.append("animation %s is remote but %s is not a loose image: left in the archive" % (name, k))
+            else:
+                out.add(k)
+    return out
 
 
 def map_deco_district(key, dids):
@@ -493,14 +523,15 @@ def pack_order(key):
     return (rank, key)
 
 
-def plan_remote(images, dids):
-    """{image_key: {district, url, bytes, lazy}} of the loose images that are not in the web archive."""
+def plan_remote(images, dids, bit_remote=()):
+    """{image_key: {district, url, bytes, lazy}} of the loose images that are not in the web archive. Bit's frames of
+    the animations marked remote (bit_remote) belong to the shared pack SHARED_PACK."""
     first = dids[0] if dids else None
     out = {}
     for key in sorted(images):
         if not is_loose(key):
             continue
-        did = pack_district(key, dids)
+        did = SHARED_PACK if key in bit_remote else pack_district(key, dids)
         if did is None or did == first:
             continue
         path = images[key]["path"]
@@ -1070,7 +1101,7 @@ def build_outputs(warnings, errors):
         mat = gui_materials(mats)
         guis[path] = (tex, mat)
         outputs[path] = gui_text(script, tex, sorted(fonts), mat, max_nodes).encode("utf-8")
-    remote = plan_remote(images, dids)
+    remote = plan_remote(images, dids, bit_remote_keys(warnings, images))
     remote_paths = {images[k]["path"] for k in remote}
     atlas_paths = {images[k]["path"] for k in images if atlas_for(k) is not None}
     outputs[WEB_SETTINGS] = web_settings_text(remote_paths, atlas_paths).encode("utf-8")

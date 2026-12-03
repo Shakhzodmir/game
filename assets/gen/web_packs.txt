@@ -1,3 +1,17 @@
+assets/images/bit/sleepy_1.png
+assets/images/bit/sleepy_2.png
+assets/images/bit/sleepy_3.png
+assets/images/bit/sleepy_4.png
+assets/images/bit/surprised_1.png
+assets/images/bit/surprised_2.png
+assets/images/bit/surprised_3.png
+assets/images/bit/surprised_4.png
+assets/images/bit/write_1.png
+assets/images/bit/write_2.png
+assets/images/bit/write_3.png
+assets/images/bit/write_4.png
+assets/images/bit/write_5.png
+assets/images/bit/write_6.png
 assets/images/districts/arcade/bg.jpg
 assets/images/districts/arcade/bg_concert.jpg
 assets/images/districts/arcade/cabinet.png

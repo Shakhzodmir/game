@@ -114,6 +114,8 @@ local function prefetch(self)
 		packs.want_music(nxt, packs.NEXT)
 		packs.want_district(nxt, packs.NEXT)
 	end
+	-- Bit's frames the player does not see in the first minutes (animations marked `remote`): last in line
+	packs.want_district(packs.SHARED, packs.LATER)
 end
 
 -- screen state machine -------------------------------------------------------------------

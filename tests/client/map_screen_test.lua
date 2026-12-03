@@ -443,6 +443,62 @@ describe("screens/map/map.gui_script", function()
 		require("client.packs")._reset()
 	end)
 
+	-- Bit's rarely seen animations (content/animations.json `remote`) are files of packs/ in the web build
+	it("in the web build keeps the picture that shows while Bit's downloaded frames are on their way, then plays them", function()
+		local calls = {}
+		local base = "https://host/game/"
+		with_map({ setup = function(app)
+			G.win(app, 40)
+			local assets = require("client.assets")
+			require("client.packs").init({
+				base = base, clock = function() return 0 end,
+				images = assets.index.images, groups = assets.index.packs,
+				request = function(url, done) calls[#calls + 1] = { url = url, done = done } end,
+			})
+		end }, function(c)
+			local packs = require("client.packs")
+			local assets = require("client.assets")
+			local bit = c.map.self.m.view.bit
+			local by_url = {}
+			for key, e in pairs(assets.index.images) do
+				if e.remote then by_url[base .. e.remote] = e end -- order-free: a lookup table
+			end
+			assert_true(assets.image("bit/write_1").remote ~= nil and assets.image("bit/idle").remote == nil)
+			local before = bit.shown
+			bit:set("write")
+			assert_eq(bit.mood, "write")
+			assert_eq(bit.shown, before, "no write frame is here: Bit keeps the picture that was showing")
+			for i = 1, 6 do
+				assert_true(packs.state("bit/write_" .. i) ~= nil, "bit/write_" .. i .. " is asked for with its animation")
+				assert_eq(packs.priority("bit/write_" .. i), packs.FOCUS, "behind what the screen waits for (NOW)")
+			end
+			assert_eq(packs.state("bit/surprised_1"), nil, "the other remote animations are not asked for before they play")
+			-- asked behind the pictures the screen waits for: the player's district comes first
+			packs.update()
+			assert_eq(#calls, 2)
+			for _, call in ipairs(calls) do
+				assert_true(call.url:find("/mapbg/", 1, true) ~= nil, "the tile and the gate go first, not Bit: " .. call.url)
+			end
+			-- the frames arrive; the animation plays them
+			local shown_write = false
+			for _ = 1, 120 do
+				packs.update()
+				for _, call in ipairs(calls) do
+					if not call.answered then
+						call.answered = true
+						local e = by_url[call.url]
+						call.done(200, string.rep("x", e.bytes))
+					end
+				end
+				c.step(1)
+				if bit.shown and bit.shown:find("^bit/write_") then shown_write = true break end
+			end
+			assert_true(shown_write, "a write frame is on Bit's node once the frames are here")
+			assert_same(c.E.audit(), {})
+		end)
+		require("client.packs")._reset()
+	end)
+
 	-- The gate of the first district of Part 2 wears a gold "Part 2" tag. The tag did not wait for the picture: the plain sign
 	-- drawn while the web build downloads it had none, and the tag popped up with the picture.
 	it("draws the Part 2 tag on the plain gate sign of district 16 while its picture downloads, and on its board after", function()
