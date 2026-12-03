@@ -11,6 +11,8 @@
 // Options: --at preview|root (local: where the page is opened, default preview), --root <dir> (local: what /game/ holds
 // while the page is opened at /game/preview/; default the same build), --only first,second,... , --latency lo-hi (ms),
 // --rate <KB/s> (local: a slow link, so the first visit lasts a minute and the keep step runs during it),
+// --upgrade-from <dir> (local, with --at root: the build the players have now, e.g. the live one; chain E "upgrade" switches the
+// site to the --serve build in the middle of a profile that has the old worker, a filled glow-packs-1 and a partial glow-shell-1),
 // --alive <seconds> (how long a start may take, default 120), --keep <seconds> (how long to wait for the worker to keep the
 // files, default 240). Env: PLAYWRIGHT (path of playwright-core/index.js), CHANNEL (default chrome).
 // Steps (each one on a persistent profile; chains A, B and C use separate profiles):
@@ -25,6 +27,9 @@
 //                everything opens; then offline opens
 //   C broken     a profile with a half-filled / corrupt store (the one the broken release left, and a corrupt new one):
 //                the game opens on the FIRST try, then offline opens
+//   E upgrade    (optional: --only upgrade --at root --upgrade-from <old build>) what every existing player takes on release day:
+//                the old worker is registered, packs are downloaded, a partial glow-shell-1 is there; the site switches to the new
+//                build; the next visit opens first try, the new worker keeps the build, glow-shell-1 goes, glow-packs-1 keeps its files
 //   D withroot   (optional, add it to --only) the player has the game at /game/ with its own worker: the preview still opens
 // Exit code 1 when a step fails or a Lua error appears.
 import fs from 'fs';
@@ -56,7 +61,8 @@ if (opt('serve', null)) {
 	const { startSite } = await import(pathToFileURL(path.join(here, 'site_server.mjs')).href);
 	// a private copy: the "release" step edits files
 	workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'glow-site-'));
-	fs.cpSync(path.resolve(String(opt('serve'))), path.join(workDir, 'bundle'), { recursive: true });
+	// --upgrade-from <dir>: the site starts as that (older) build, chain E then switches it to the --serve build
+	fs.cpSync(path.resolve(String(opt('upgrade-from', opt('serve')))), path.join(workDir, 'bundle'), { recursive: true });
 	const rootDir = opt('root', null) ? path.resolve(String(opt('root'))) : path.join(workDir, 'bundle');
 	site = await startSite({ mounts: [['/game/preview/', path.join(workDir, 'bundle')], ['/game/', rootDir]], latency, rate });
 	rootBase = site.url + '/game/';
@@ -423,6 +429,65 @@ async function chainC() {
 	} finally { await goOffline(h, false).catch(() => {}); await h.ctx.close().catch(() => {}); }
 }
 
+// ---- chain E: the upgrade of a player who has the old worker -------------------------------------------------------------
+async function chainE() {
+	console.log('\n== chain E: the upgrade a returning player takes on release day (old worker, filled packs, partial glow-shell-1 -> the new build)');
+	if (atPreview || !site || !opt('upgrade-from', null)) { console.log('SKIP E: needs --serve <new build> --upgrade-from <old build> --at root'); return; }
+	const h = await openProfile('E', true);
+	try {
+		let r = await visit(h, 'E1 old build (what is live now), first visit');
+		show(r);
+		await sleep(35000);
+		const before = await h.page.evaluate(async () => {
+			const c = await caches.open('glow-shell-1');
+			const j = (o) => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
+			const scope = new URL('.', location.href).href;
+			await c.put(scope + '__shell/aaaa', j({ v: 1, build: 'aaaa', files: { 'index.html': 'deadbeef' } }));
+			await c.put(scope + '__shell/order', j(['aaaa']));
+			const packs = await caches.open('glow-packs-1');
+			return { packs: (await packs.keys()).length, names: await caches.keys() };
+		});
+		console.log('     before the release: glow-packs-1 holds ' + before.packs + ' files; stores: ' + before.names.join(', '));
+		// the release: every file of the new build, with a new modification time (a new ETag)
+		const bundle = path.join(workDir, 'bundle');
+		fs.rmSync(bundle, { recursive: true, force: true });
+		fs.cpSync(path.resolve(String(opt('serve'))), bundle, { recursive: true });
+		const later = new Date(Date.now() + 2000);
+		const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => { const q = path.join(d, e.name); if (e.isDirectory()) walk(q); else fs.utimesSync(q, later, later); });
+		walk(bundle);
+		r = await visit(h, 'E2 the release: first visit of a returning player');
+		// the page asks its worker to keep the files 30 s after the start; the old worker does not answer the status call: keep asking
+		let st = null;
+		const until = Date.now() + KEEP_S * 1000;
+		while (Date.now() < until) {
+			st = await swStatus(h.page);
+			if (st && st.keep === 'done' && st.shell && st.shell.complete) break;
+			await sleep(3000);
+		}
+		const kept = !!(st && st.keep === 'done' && st.shell && st.shell.complete);
+		if (!kept) { r.ok = false; r.notes.push('the new worker did not hold the whole build in ' + KEEP_S + ' s: ' + JSON.stringify(st)); }
+		await noteStatus(h, r);
+		const after = await h.page.evaluate(async () => { const o = {}; for (const n of await caches.keys()) o[n] = (await (await caches.open(n)).keys()).length; return o; });
+		r.cachesAfter = after;
+		if (after['glow-shell-1'] !== undefined) { r.ok = false; r.notes.push('glow-shell-1 is still there'); }
+		if ((after['glow-packs-1'] || 0) < before.packs) { r.ok = false; r.notes.push('glow-packs-1 lost files: ' + before.packs + ' -> ' + after['glow-packs-1']); }
+		r.notes.push('stores after: ' + JSON.stringify(after));
+		show(r);
+		r = await visit(h, 'E3 next visit comes from the new worker', { expectSW: true });
+		const ctl = await h.page.evaluate(() => navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL).catch(() => null);
+		const newPage = await h.page.evaluate(() => typeof window.glowOffline === 'object').catch(() => false);
+		if (!newPage) { r.ok = false; r.notes.push('the page is still the OLD build (no glow_offline.js)'); }
+		if (!ctl || !ctl.endsWith('/game/packs_sw.js')) { r.ok = false; r.notes.push('controlled by ' + ctl); }
+		show(r);
+		await goOffline(h, true);
+		r = await visit(h, 'E4 offline visit after the upgrade', { expectSW: true });
+		const newOffline = await h.page.evaluate(() => typeof window.glowOffline === 'object').catch(() => false);
+		if (!newOffline) { r.ok = false; r.notes.push('the offline page is the OLD build'); }
+		show(r);
+		await goOffline(h, false);
+	} finally { await goOffline(h, false).catch(() => {}); await h.ctx.close().catch(() => {}); }
+}
+
 // ---- chain D: the player also has the game at /game/ with its own worker --------------------------------------------
 async function chainD() {
 	console.log('\n== chain D: the root game (/game/) has its own worker; the preview must still open and the root must not be touched');
@@ -445,6 +510,10 @@ async function chainD() {
 		if (st && st.scope && st.scope !== scopePath) { r.ok = false; r.notes.push('the page was served by the worker of scope ' + st.scope + ', not the preview worker (' + scopePath + ')'); }
 		if (st && st.names && st.names.shell && !st.names.shell.endsWith('@' + scopePath)) { r.ok = false; r.notes.push('the preview worker uses the store ' + st.names.shell + ' (not its own)'); }
 		await noteStatus(h, r);
+		show(r);
+		r = await visit(h, 'D2b preview reload: served by the worker of the preview, not the one above it', { expectSW: true });
+		const ctl = await h.page.evaluate(() => navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL).catch(() => null);
+		if (!ctl || !ctl.endsWith(scopePath + 'packs_sw.js')) { r.ok = false; r.notes.push('the page is controlled by ' + ctl + ', not by the preview worker'); }
 		r.rootCaches = rootNames;
 		const after = await h.page.evaluate(async () => { const o = {}; for (const n of await caches.keys()) o[n] = (await (await caches.open(n)).keys()).map((k) => k.url); return o; }).catch(() => ({}));
 		r.cachesAfter = Object.fromEntries(Object.entries(after).map(([k, v]) => [k, v.length]));
@@ -470,6 +539,7 @@ try {
 	if (only.includes('race')) await chainB();
 	if (only.includes('broken')) await chainC();
 	if (only.includes('withroot')) await chainD();
+	if (only.includes('upgrade')) await chainE();
 } finally {
 	if (site) await site.close();
 }
