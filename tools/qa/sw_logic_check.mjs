@@ -61,7 +61,7 @@ function makeServer() {
 // ---- a fake Cache API ----------------------------------------------------------------------------------------------
 function makeCaches(cfg) {
 	const stores = new Map();
-	const stats = { collisions: 0, puts: 0, putFails: 0 };
+	const stats = { collisions: 0, puts: 0, putFails: 0, failedOnce: new Set() };
 	const keyOf = (r) => (typeof r === 'string' ? r : r.url);
 	const mkCache = (name) => {
 		const entries = new Map(), inflight = new Set();
@@ -70,6 +70,11 @@ function makeCaches(cfg) {
 			async put(req, res) {
 				if (cfg.putFails) { stats.putFails++; throw Object.assign(new Error('Quota exceeded'), { name: 'QuotaExceededError' }); }
 				const key = keyOf(req);
+				// a put that fails once per key, as the live store did, and works when the entry is deleted and written again
+				if (cfg.flakyPut && !stats.failedOnce.has(key)) {
+					stats.failedOnce.add(key);
+					throw Object.assign(new Error("Failed to execute 'put' on 'Cache': Entry already exists"), { name: 'InvalidAccessError' });
+				}
 				if (inflight.has(key)) {
 					stats.collisions++;
 					if (cfg.strictPuts) throw Object.assign(new Error('Failed to execute \'put\' on \'Cache\': Entry already exists'), { name: 'InvalidAccessError' });
@@ -277,6 +282,21 @@ for (const [label, cfg] of Object.entries(FAULTS)) {
 		check(label + ': a picture request is answered', pr && pr.status === 200 && (await text(pr)) === 'png');
 	});
 }
+
+// 4b. the first write of every key fails with "Entry already exists": the worker deletes the entry and writes again
+await scenario('flaky puts heal', async () => {
+	const server = makeServer(); server.set(A);
+	const caches = makeCaches({ flakyPut: true });
+	const w = startWorker({ server, caches });
+	const r = await pageLoad(w, server, 'c1', server.list());
+	check('flaky puts: the page opens', sameAs(r, A), JSON.stringify(r.errors));
+	await w.message('glow-shell-keep');
+	const st = await w.message({ type: 'glow-status' });
+	check('flaky puts: the store still ends complete, nothing swallowed', st.shell && st.shell.complete && st.errors.length === 0, JSON.stringify(st));
+	server.down = true;
+	const r2 = await pageLoad(w, server, 'c2', server.list());
+	check('flaky puts: and the game opens offline', sameAs(r2, A));
+});
 
 // 5. no connection and nothing held; garbage instead of shell.json
 await scenario('no connection, nothing held', async () => {

@@ -259,6 +259,7 @@ async function chainA() {
 			const kept = r.ok ? await waitKept(h) : null;
 			if (kept) { r.kept = kept.late ? 'NOT within ' + KEEP_S + ' s' : kept.legacy ? 'unknown (old worker)' : 'yes'; if (kept.late) { r.ok = false; r.notes.push('the worker did not hold the whole build in ' + KEEP_S + ' s'); } }
 			r.keepServer = serverBytes();
+			if (r.keepServer) r.notes.push('then, while the worker kept the files: +' + mb(r.keepServer.total) + ' in ' + r.keepServer.requests + ' requests');
 			await noteStatus(h, r);
 			show(r);
 		}
