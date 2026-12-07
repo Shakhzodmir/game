@@ -411,11 +411,14 @@ function Hud:build_hint(parent)
 	gui.set_position(holder, vmath.vector3(0, M.HINT_Y, 0))
 	s:anchor(holder, "bottom")
 	local border = s:round(holder, x, 0, 548, 104, "#C9A7FF", { radius = 36 })
-	local bubble = s:round(border, 0, 0, 536, 92, "white", { radius = 32 })
-	-- the tail points down at the card
+	-- the tail points down at the card: a lavender diamond under the white bubble (its upper tip hides behind it),
+	-- a white diamond 6 px smaller on each edge inside it, and a white strip that opens the frame between the two
 	local tail = s:box(border, 150, -50, 34, 34, { color = "#C9A7FF" })
 	gui.set_euler(tail, vmath.vector3(0, 0, 45))
-	s:box(border, 150, -45, 30, 30, { color = "white" })
+	local bubble = s:round(border, 0, 0, 536, 92, "white", { radius = 32 })
+	local fill = s:box(border, 150, -50, 22, 22, { color = "white" })
+	gui.set_euler(fill, vmath.vector3(0, 0, 45))
+	s:box(border, 150, -48, 26, 8, { color = "white" })
 	kit.label({ ui = s }, bubble, i18n.tr(hint.text), 0, 0, { font = "body", size = 28, color = "#5220A6", max_width = 490, lines = 2 })
 	-- the hand taps the star price
 	local hand = s:image(holder, "ui/icons/hand", M.TASK_X + 236, -92, { w = 96, h = 96 })

@@ -24,6 +24,10 @@ M.BOARD_MARGIN_X = 18 -- min free space left and right of the board
 M.BOARD_MARGIN_Y = 12 -- min free space above and below the board
 M.MAX_CELL = 100      -- cells never grow beyond this (small boards)
 M.UNITS_PER_CELL = 3600 -- core units per cell (decisions.md, 2.8)
+-- A top inset (a notch, a camera hole: on Android the only inset reported) already keeps the top rows off the edge,
+-- so it stands in for the first TOP_GRACE px of their own top margin instead of coming on top of it. Below the
+-- tightest margin of a top-anchored button (the town's settings button: 18 px), so none of them reaches into the inset.
+M.TOP_GRACE = 16
 
 -- How the logical screen sits in a window of ww x wh pixels.
 -- Returns {scale, ox, oy, ww, wh, x0, y0, x1, y1}: window pixel = o + logical * scale;
@@ -49,15 +53,17 @@ end
 
 -- Visible logical rect minus the device insets (window pixels, e.g. from
 -- window.get_safe_area(): inset_left/right/top/bottom). The result is never
--- smaller than the 720x1280 design area: design content always fits.
+-- smaller than the 720x1280 design area: design content always fits. The top
+-- inset counts minus TOP_GRACE (see there).
 function M.safe_rect(f, insets)
 	insets = insets or {}
 	local s = f.scale
+	local top = math.max(0, (insets.inset_top or insets.top or 0) / s - M.TOP_GRACE)
 	local r = {
 		x0 = f.x0 + (insets.inset_left or insets.left or 0) / s,
 		x1 = f.x1 - (insets.inset_right or insets.right or 0) / s,
 		y0 = f.y0 + (insets.inset_bottom or insets.bottom or 0) / s,
-		y1 = f.y1 - (insets.inset_top or insets.top or 0) / s,
+		y1 = f.y1 - top,
 	}
 	r.x0, r.y0 = math.min(r.x0, 0), math.min(r.y0, 0)
 	r.x1, r.y1 = math.max(r.x1, M.W), math.max(r.y1, M.H)

@@ -39,10 +39,30 @@ describe("client.layout", function()
 	it("computes safe rects that always contain the design area", function()
 		local f = layout.fit(1170, 2532)
 		local r = layout.safe_rect(f, { inset_top = 141, inset_bottom = 102 })
-		assert_near(r.y1, f.y1 - 141 / f.scale, 1e-9)
+		-- the top inset (a notch, a camera hole) stands in for the first TOP_GRACE px of the top rows' own margin
+		assert_near(r.y1, f.y1 - (141 / f.scale - layout.TOP_GRACE), 1e-9)
 		assert_near(r.y0, f.y0 + 102 / f.scale, 1e-9)
 		local huge = layout.safe_rect(layout.fit(720, 1280), { top = 300 })
 		assert_eq(huge.y1, 1280)
+	end)
+
+	-- His Android phone (07.12.2026): a 720x1600 screen whose camera cutout reports a 78 px inset at the top. The top
+	-- row came down 78 px under the design margin of 27 px, 105 px of empty strip. The inset now covers the first
+	-- TOP_GRACE px of that margin, and still no top-anchored button reaches into the inset (the tightest, the town's
+	-- settings button, has an 18 px margin).
+	it("lets the top inset stand in for the first px of the top margin, and nothing more", function()
+		assert_true(layout.TOP_GRACE >= 12 and layout.TOP_GRACE < 18)
+		local f = layout.fit(720, 1600)
+		local r = layout.safe_rect(f, { inset_top = 78, inset_bottom = 0 })
+		local shift = r.y1 - layout.H -- how far the top rows move up
+		assert_near(shift, 160 - (78 - layout.TOP_GRACE), 1e-9)
+		-- the settings button (centre 1214, 96 high: 18 px under the design top) stays under the inset line
+		local gear_top_from_screen_top = f.y1 - (1214 + 48 + shift)
+		assert_true(gear_top_from_screen_top >= 78, "the gear reaches into the camera strip: " .. gear_top_from_screen_top)
+		-- an inset smaller than the grace moves nothing, no inset moves nothing (the web)
+		assert_near(layout.safe_rect(f, { inset_top = layout.TOP_GRACE - 4 }).y1, f.y1, 1e-9)
+		assert_near(layout.safe_rect(f, nil).y1, f.y1, 1e-9)
+		assert_near(layout.safe_rect(f, { inset_top = 0, inset_bottom = 0 }).y1, f.y1, 1e-9)
 	end)
 
 	it("puts the board between the HUD and the booster bar", function()

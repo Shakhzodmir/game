@@ -474,6 +474,46 @@ describe("screens/town/town.gui_script", function()
 		end
 	end)
 
+	-- The tail of the hint bubble is a lavender diamond with a white diamond inside: no white square sticks out under
+	-- the bubble (the producer saw one on his Android phone, 07.12.2026), and the lavender diamond lies under the white
+	-- bubble, so its upper tip does not show inside it.
+	it("draws the tail of the hint bubble as a diamond, with no white square under the bubble", function()
+		G.with_town({ language = "ko", setup = function(app) G.win(app, 1) end }, function(c)
+			assert_eq(c.app.ui.hint, "town_first_task")
+			local label = c.town:find("첫 레이어를 추가하면 마을에 음악이 울려 퍼져요!")
+			assert_true(label ~= nil, G.dump(c.town))
+			local bubble = label.parent
+			local border = bubble.parent
+			local edge = -border.size.y / 2 -- the outer bottom edge of the lavender frame, in the frame's own coordinates
+			local function is(col, hex)
+				local r, g, b = tonumber(hex:sub(2, 3), 16) / 255, tonumber(hex:sub(4, 5), 16) / 255, tonumber(hex:sub(6, 7), 16) / 255
+				return math.abs(col.x - r) < 0.01 and math.abs(col.y - g) < 0.01 and math.abs(col.z - b) < 0.01
+			end
+			local bubble_i, outline, outline_i, fill
+			for i, ch in ipairs(border.children) do
+				if not ch.dead and ch.kind == "box" then
+					local turned = math.abs(ch.euler.z % 90) > 1e-6
+					if ch == bubble then
+						bubble_i = i
+					elseif turned and is(ch.color, "#C9A7FF") then
+						outline, outline_i = ch, i
+					elseif turned and is(ch.color, "#FFFFFF") then
+						fill = ch
+					end
+					if not turned then
+						local bottom = ch.pos.y - ch.size.y / 2
+						assert_true(bottom >= edge - 1e-6, "a square box reaches below the bubble: bottom " .. bottom .. " < " .. edge)
+					end
+				end
+			end
+			assert_true(outline ~= nil and fill ~= nil, "the tail is a lavender diamond with a white diamond inside")
+			assert_true(outline_i < bubble_i, "the lavender diamond is drawn under the white bubble")
+			local tip = function(n) return n.pos.y - n.size.y * math.sqrt(2) / 2 end
+			assert_true(tip(fill) >= tip(outline) + 6, "a lavender rim of at least 4 px round the tip of the white diamond")
+			assert_true(tip(outline) < edge - 10, "the tail points down out of the bubble")
+		end)
+	end)
+
 	it("rebuilds the town and its windows when the language changes", function()
 		G.with_town({}, function(c)
 			c.app.open_popup("shop")

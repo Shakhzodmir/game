@@ -84,6 +84,7 @@ heap_size = 256
 
 [android]
 package = com.glow.encoretown
+immersive_mode = 1
 
 [ios]
 bundle_identifier = com.glow.encoretown

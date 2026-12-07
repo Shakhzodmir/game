@@ -18,3 +18,8 @@ luac.out
 # raw drawings from the producer (ChatGPT): kept on the producer PC only, the game uses assets/images and assets/art_ready
 assets/art_incoming/
 /.scratch
+# Android builds: signing keys and bundles never go into git (the repository is public)
+*.keystore
+*.keystore.pass.txt
+*.jks
+/dist_android
