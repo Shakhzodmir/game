@@ -1,11 +1,14 @@
 #!/bin/bash
 # worker.sh <name> <worktree dir (bash path)> <prompt file> <model> <budget usd>
-# Runs one headless Claude Code worker on the producer's API key (WORKER_API_KEY in the Windows user environment).
-# The key is read into the worker's process only and never printed.
+# Runs one headless Claude Code worker on the producer's API key (a variable in the Windows user environment:
+# WORKER_KEY_VAR names it, default WORKER_API_KEY; the second account is WORKER_API_KEY_2, saved by
+# tools/agents/set_worker_key.ps1). The key is read into the worker's process only and never printed.
 name="$1"; dir="$2"; prompt="$3"; model="$4"; budget="$5"
 out="${WORKER_OUT_DIR:-${TMPDIR:-/tmp}}/$name.json"
-K=$(powershell.exe -NoProfile -Command "[Environment]::GetEnvironmentVariable('WORKER_API_KEY','User')" | tr -d '\r\n')
-[ -z "$K" ] && { echo "NO KEY"; exit 3; }
+keyvar="${WORKER_KEY_VAR:-WORKER_API_KEY}"
+case "$keyvar" in WORKER_API_KEY|WORKER_API_KEY_[0-9]) ;; *) echo "BAD KEY VARIABLE"; exit 3 ;; esac
+K=$(powershell.exe -NoProfile -Command "[Environment]::GetEnvironmentVariable('$keyvar','User')" | tr -d '\r\n')
+[ -z "$K" ] && { echo "NO KEY ($keyvar)"; exit 3; }
 for v in $(env | grep -E '^(CLAUDE|ANTHROPIC)' | cut -d= -f1); do unset $v; done
 cd "$dir" || exit 4
 export PATH="/usr/bin:/mingw64/bin:$PATH:$(cygpath -u "$LOCALAPPDATA")/Programs/LuaJIT/bin"   # Git tools first: Windows find.exe/sort.exe break the test runner
