@@ -359,7 +359,6 @@ return {
 	["start.no_goals"] = "목표는 레벨 안에서 알려 드려요",
 	["start.no_lives"] = "플레이하려면 하트가 필요해요",
 	["start.not_next"] = "레벨은 순서대로 깨 주세요",
-	["start.pick_hint"] = "부스터를 눌러 가져가세요",
 	["start.play"] = "플레이",
 	["start.run_active"] = "먼저 진행 중인 레벨을 끝내 주세요",
 	["start.safe"] = "여기서는 져도 잃는 게 없어요",

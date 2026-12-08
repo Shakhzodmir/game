@@ -73,6 +73,25 @@ describe("content/map.json", function()
 		end
 	end)
 
+	-- The three stars under the first level of a district (screens/map/view.lua: STAR_SIZE 44, their centre
+	-- 0.35 * 44 under the node's edge, the side ones 6 px lower) stay above the name on its gate: on level 1 they
+	-- covered "Lo-fi Cafe" (producer, 08.12.2026).
+	it("keeps the stars of every district's first level off the name on its gate", function()
+		local d = read_data()
+		local by_level = {}
+		for _, n in ipairs(d.nodes) do by_level[n.level] = n end
+		local STAR = 44
+		for _, s in ipairs(d.segments) do
+			if s.sign then
+				local n = by_level[s.first]
+				local stars_bottom = n.y - d.node.day.size / 2 - STAR * 0.35 - 6 - STAR / 2
+				local sign_top = s.gate_y + s.sign.dy + s.sign.h / 2
+				assert_true(stars_bottom >= sign_top + 12, s.id .. ": the stars of level " .. s.first .. " reach "
+					.. string.format("%.1f", stars_bottom) .. ", the name on the gate ends at " .. sign_top)
+			end
+		end
+	end)
+
 	it("is what tools/gen_map.py writes", function()
 		local p = io.popen("python3 tools/gen_map.py --check 2>&1")
 		local out = p:read("*a")
@@ -218,7 +237,8 @@ describe("client.map_model", function()
 
 	it("puts a level where the window wants it and keeps the offset inside the map", function()
 		local m = model()
-		assert_eq(m:off_for(m:node(1).y, 1280, 0.4), 0)
+		assert_eq(m:off_for(100, 1280, 0.4), 0) -- near the foot of the map: no scrolling below it
+		assert_eq(m:off_for(m:node(1).y, 1280, 0.4), math.max(0, m:node(1).y - 1280 * 0.4))
 		local off = m:off_for(m:node(50).y, 1280, 0.4)
 		assert_near(m:node(50).y - off, 1280 * 0.4, 1e-9)
 		assert_eq(m:off_for(m.world_h + 9999, 1280, 0.4), m:max_off(1280))

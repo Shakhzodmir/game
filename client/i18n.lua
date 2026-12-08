@@ -782,7 +782,6 @@ local S = {
 	["start.free"] = { en = "FREE", ru = "ДАРОМ" },
 	["start.free_hint"] = { en = "Free from your hit streak!", ru = "Бесплатно за серию хитов!" },
 	["start.all"] = { en = "all", ru = "все" },
-	["start.pick_hint"] = { en = "Tap a booster to take it along", ru = "Нажми на бустер, чтобы взять его" },
 	["start.no_goals"] = { en = "Goals will be shown in the level", ru = "Цели покажем в уровне" },
 	["start.safe"] = { en = "A loss costs nothing here", ru = "Поражение здесь ничего не стоит" },
 	["start.streak_from"] = { en = "The hit streak starts at level {n}", ru = "Серия хитов начнётся с уровня {n}" },

@@ -271,10 +271,11 @@ function M.build(e)
 			if st.selected[slot.id] and slot.selectable then names[#names + 1] = i18n.t("booster." .. slot.id) end
 		end
 		hint = i18n.t("start.selected", { name = table.concat(names, ", ") })
-	else
-		hint = i18n.t("start.pick_hint")
 	end
-	kit.caption(e, body, hint, 0, by - 148, { size = 24, color = any_free and "green" or "text_soft", max_width = W - 80 })
+	-- nothing picked: no line ("Tap a booster to take it along" was dropped: the slots say it themselves, producer 08.12.2026)
+	if hint then
+		kit.caption(e, body, hint, 0, by - 148, { size = 24, color = any_free and "green" or "text_soft", max_width = W - 80 })
+	end
 
 	-- hit streak
 	local sy = by - 222

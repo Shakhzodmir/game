@@ -22,7 +22,8 @@ OUT = os.path.join(ROOT, "content", "map.json")
 DEFAULT_TINT = "#E6E1F2"   # the map tint of a district without `map_tint` in districts.json
 STEP = 190          # vertical distance between two levels
 GAP = 480           # extra distance where the path crosses a district gate
-FIRST_Y = 430       # y of level 1
+FIRST_Y = 575       # y of level 1: its stars clear the name and the crown of the cafe gate (was 430: they covered
+                    # the name, producer 08.12.2026); the whole path moves with it, the gaps between levels stay
 TOP_ROOM = 800      # room above the last level for the "new levels soon" sign
 AMPLITUDE = 170     # how far the path swings to the sides
 DECO_PER_SEGMENT = 0   # no loose decorations over the backgrounds (the producer: the pictures are busy enough)
