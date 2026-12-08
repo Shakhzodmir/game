@@ -2,6 +2,7 @@
 title = GLOW
 version = 0.1.0
 custom_resources = /content,/assets/images/districts,/assets/images/backgrounds,/assets/images/bit,/assets/images/logo,/assets/images/map,/assets/images/mapbg,/assets/images/notebook
+bundle_resources = /android/bundle
 
 [bootstrap]
 main_collection = /main/main.collectionc
@@ -85,6 +86,12 @@ heap_size = 256
 [android]
 package = com.glow.encoretown
 immersive_mode = 1
+app_icon_36x36 = /android/icons/icon_36.png
+app_icon_48x48 = /android/icons/icon_48.png
+app_icon_72x72 = /android/icons/icon_72.png
+app_icon_96x96 = /android/icons/icon_96.png
+app_icon_144x144 = /android/icons/icon_144.png
+app_icon_192x192 = /android/icons/icon_192.png
 
 [ios]
 bundle_identifier = com.glow.encoretown
