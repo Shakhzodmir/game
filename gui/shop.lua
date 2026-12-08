@@ -16,8 +16,14 @@ local iap = require("client.services.iap")
 local ads = require("client.services.ads")
 local analytics = require("client.services.analytics")
 local kit = require("gui.kit")
+local platform = require("client.platform")
 
 local M = {}
+
+-- The web demo says it is a demo; the Android app (store and videos not connected yet) says they come with an update.
+local function demo_key(web_key, app_key)
+	return platform.is_html5() and web_key or app_key
+end
 
 M.rebuild_on_meta = true
 
@@ -112,7 +118,7 @@ local function buy_product(e, p, x, y, node)
 	if not p.available then
 		kit.sfx("swap_fail")
 		e.fx:shake(node, 10, 0.35)
-		app.toast_key("shop.iap_unavailable", nil, { color = "blue", duration = 2.5 })
+		app.toast_key(demo_key("shop.iap_unavailable", "shop.iap_unavailable_app"), nil, { color = "blue", duration = 2.5 })
 		return
 	end
 	local before = app.meta:coins()
@@ -120,7 +126,7 @@ local function buy_product(e, p, x, y, node)
 	iap.buy(p.id, function(ok, reason)
 		if not ok then
 			e.shown_coins = nil
-			app.toast_key(reason == "unavailable" and "shop.iap_unavailable" or "common.error", nil, { color = "pink" })
+			app.toast_key(reason == "unavailable" and demo_key("shop.iap_unavailable", "shop.iap_unavailable_app") or "common.error", nil, { color = "pink" })
 			return
 		end
 		kit.sfx("win")
@@ -135,7 +141,7 @@ local function gift(e, x, y, node)
 	if not ads.can_show("shop_gift") then
 		kit.sfx("swap_fail")
 		e.fx:shake(node, 10, 0.35)
-		app.toast_key("shop.gift_unavailable", nil, { color = "blue" })
+		app.toast_key(demo_key("shop.gift_unavailable", "shop.gift_unavailable_app"), nil, { color = "blue" })
 		return
 	end
 	local wait = ads.cooldown_left("shop_gift", app.now())
@@ -336,7 +342,7 @@ local function build_coins(e, body, top)
 	local list = views.shop_products(iap.PRODUCTS, avail)
 	-- the honest note comes first: no store in the web demo (a debug build grants test purchases)
 	local note = s:round(body, 0, top - 34, W - 80, 56, avail and "#EFE3FF" or "#FFE9F1", { radius = 26 })
-	s:text(note, avail and i18n.t("shop.debug_grant") or i18n.t("shop.demo"), 0, 1, {
+	s:text(note, avail and i18n.t("shop.debug_grant") or i18n.t(demo_key("shop.demo", "shop.demo_app")), 0, 1, {
 		font = "small", size = 22, color = avail and "purple" or "pink", max_width = W - 120,
 	})
 	local y = top - 134
