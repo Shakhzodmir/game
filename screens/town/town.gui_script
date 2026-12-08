@@ -44,6 +44,7 @@ local analytics = require("client.services.analytics")
 local auth = require("client.services.auth")
 local cloud = require("client.cloud")
 local packs = require("client.packs")
+local platform = require("client.platform")
 local scene_mod = require("screens.town.scene")
 local hud_mod = require("screens.town.hud")
 local show_mod = require("screens.town.show")
@@ -51,6 +52,7 @@ local steps = require("screens.town.steps")
 
 local GUI = "/screens/town/town.gui"
 local TOUCH = hash("touch")
+local BACK = hash("back")
 
 -- literal requires: bob bundles only modules it can see
 local REGISTRY = {
@@ -672,9 +674,26 @@ function Town:update(dt)
 	app.ui.step = self.show:name()
 end
 
+-- Android: Back on the town with no window open asks whether to close the game ("Quit" closes it, "Stay" or Back
+-- again keeps it). Elsewhere Back on the town does nothing.
+function Town:ask_quit()
+	self:open_popup("confirm", {
+		title = { key = "town.quit_title" },
+		text = { key = "town.quit_text" },
+		icon = "ui/icons/home",
+		confirm = { text = { key = "town.quit_yes" }, style = "pink" },
+		cancel = { text = { key = "town.quit_no" } },
+		on_confirm = function() platform.quit() end,
+	})
+end
+
 function Town:on_input(action_id, action)
 	if action_id == TOUCH and action.pressed then self.bit:touch() end -- Bit stays awake (a sleeper wakes up)
 	if self.popups:on_input(action_id, action) then return true end
+	if action_id == BACK and platform.can_quit() then
+		if action.released and not self.show:busy() and not self.leaving then self:ask_quit() end
+		return true
+	end
 	if action_id == TOUCH and action.pressed and self.show:skippable() then
 		self.show:skip()
 		self.swallow = true

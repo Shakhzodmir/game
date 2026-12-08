@@ -9,13 +9,19 @@
 --   platform.vibrate(ms)    haptic tick; on the web navigator.vibrate via
 --                           html5.run (Android browsers), guarded by pcall;
 --                           no-op when haptics are off or unsupported
---   platform.open_url(relative)  open a page of this site ("privacy.html") in a new tab: true | false; web only
+--   platform.open_url(relative)  open a page of this site ("privacy.html"): on the web in a new tab, in the Android
+--                           app the same page of the live site (M.SITE) in the phone's browser: true | false
+--   platform.can_quit()     the app may close itself (Android: Back on the town asks "Quit the game?")
+--   platform.quit()         closes the app (sys.exit)
 --   platform.copy_text(text, label)  copy to the clipboard: "clipboard" | "prompt" (web: the browser refused, the
 --                           text is shown in a prompt to copy by hand) | false
 --   platform.paste_text(label)  text from the clipboard (web: a prompt to paste into; label = its question) | nil
 --   platform.random_seed()  integer seed with |seed| < 2^53 for Meta.new/load
 
 local M = {}
+
+-- the live site; the Android app opens its pages (the privacy policy) in the phone's browser
+M.SITE = "https://shakhzodmir.github.io/game/"
 
 local cache = {}
 
@@ -82,12 +88,17 @@ local function js_string(s)
 end
 M.js_string = js_string
 
--- Opens a page of this site (a relative address such as "privacy.html") in a new browser tab. Only on the web;
--- elsewhere (and for anything but a plain relative file name or path) it quietly does nothing and answers false.
+-- Opens a page of this site (a relative address such as "privacy.html") in a new browser tab. The Android app opens
+-- the same page of the live site (M.SITE) in the phone's browser. Elsewhere (desktop) and for anything but a plain
+-- relative file name or path it quietly does nothing and answers false.
 -- True when the browser opened the tab, false when it refused (a pop-up blocker) or the call failed.
 function M.open_url(relative)
 	if type(relative) ~= "string" or not relative:match("^[%w][%w%._%-/]*$") or relative:find("..", 1, true) then return false end
-	if not M.is_html5() then return false end
+	if not M.is_html5() then
+		if M.system() ~= "Android" or not (sys and sys.open_url) then return false end
+		local ok, res = pcall(sys.open_url, M.SITE .. relative)
+		return ok and res ~= false
+	end
 	local js = "(function(u){var w=window.open(u,'_blank');return w?'1':'0';})(" .. js_string(relative) .. ")"
 	local ok, res = pcall(html5.run, js)
 	return ok and res == "1"
@@ -132,6 +143,16 @@ function M.paste_text(label)
 end
 
 -- Seed for the player's salt: time mixed with the Lua RNG, kept below 2^53.
+-- Android: Back on the town asks whether to close the game (a phone app is expected to close that way). The web page
+-- and the desktop build never close themselves.
+function M.can_quit()
+	return M.system() == "Android"
+end
+
+function M.quit()
+	if sys and sys.exit then sys.exit(0) end
+end
+
 function M.random_seed()
 	local t = M.now()
 	math.randomseed(math.floor((t * 1000) % 2147483647))

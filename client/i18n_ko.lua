@@ -429,6 +429,10 @@ return {
 	["toast.saved_failed"] = "진행도를 저장하지 못했어요. 다시 시도해요...",
 
 	["town.all_done"] = "새 레벨이 곧 나와요!",
+	["town.quit_title"] = "게임을 종료할까요?",
+	["town.quit_text"] = "진행도는 저장되어 있어요.",
+	["town.quit_yes"] = "종료",
+	["town.quit_no"] = "계속하기",
 	["town.room_loading"] = "동네를 불러오는 중... {pct}%",
 	["town.room_offline"] = "연결이 없어요. 그림은 나중에 받아요",
 	["town.go_to"] = "구역으로 가기: {name}",

@@ -1,7 +1,8 @@
 -- Settings: music and sound volumes (sliders: heard live while dragging,
 -- saved on release), vibration, reduced motion, controls (swipe / tap-tap),
 -- language (auto / English / Russian / Korean), the account (a guest sees a green "Sign in / Create account"
--- button, a signed-in player a row with the account; both open gui/account.lua), the save code rows (copy it, or enter
+-- button, a signed-in player a row with the account; both open gui/account.lua; a build without accounts, the Android
+-- app, shows only the guest note), the save code rows (copy it, or enter
 -- one and replace the progress after a confirmation: hidden since the cloud save, shown by five taps on the version or by
 -- params.codes), "Download the whole game" (web build only: a button, then a percentage, then "downloaded"; the
 -- logic is client/offline.lua), reset progress (with a confirmation)
@@ -21,11 +22,13 @@ local offline = require("client.offline")
 local M = {}
 
 local W = 640
--- the height of the window: a guest has the sign-in button and a note, a signed-in player one row; the hidden
--- service rows (save codes, reset: five taps on the version) add their own; the web build adds the download row
+-- the height of the window: a guest has the sign-in button and a note, a signed-in player one row, a build without
+-- accounts (the Android app) the note alone; the hidden service rows (save codes, reset: five taps on the version) add
+-- their own; the web build adds the download row
 local OFFLINE_H = 130
-local function height(guest, codes, off)
-	return 1154 - (guest and 0 or 72) + (codes and 232 + 110 or 0) + (off and OFFLINE_H or 0)
+local ACCOUNT_LESS = { guest = 0, user = 72, none = 86 }
+local function height(account_mode, codes, off)
+	return 1154 - ACCOUNT_LESS[account_mode] + (codes and 232 + 110 or 0) + (off and OFFLINE_H or 0)
 end
 
 -- The choices come from the meta's config (views.settings); these are their labels. A choice the meta
@@ -223,7 +226,8 @@ function M.build(e)
 		offline.refresh()
 	end
 	local off = offline.available()
-	local body, hh = kit.panel(e, W, height(auth.user() == nil, codes, off),
+	local account_mode = auth.user() and "user" or (auth.offered() and "guest" or "none")
+	local body, hh = kit.panel(e, W, height(account_mode, codes, off),
 		{ title = { key = "settings.title" }, title_icon = "ui/icons/settings", inline_title = true, fit = true })
 	local y = hh - 130
 
@@ -263,11 +267,16 @@ function M.build(e)
 	end, { h = 72, text_size = 26, targets = "lang" })
 
 	-- account and cloud save (WP-10): a guest gets one clear green button, a signed-in player a row with the
-	-- account; the window it opens has sign out, link Google / e-mail and the rest
+	-- account; the window it opens has sign out, link Google / e-mail and the rest. A build without accounts (the
+	-- Android app) offers no sign-in it cannot do: the guest note alone says where the progress lives.
 	y = y - 130
-	if auth.user() then
+	if account_mode == "user" then
 		row_button(e, body, y - 42, "ui/icons/team", i18n.tr(account.who_spec()), function() e:open("account") end, "account")
 		y = y - 84
+	elseif account_mode == "none" then
+		s:text(body, i18n.t("settings.guest_note"), 0, y - 32, { font = "small", size = 22, color = "text_soft",
+			width = CARD_W - 40, height = 56 })
+		y = y - 70
 	else
 		s:button({ parent = body, x = 0, y = y - 48, w = CARD_W, h = 96, style = "green", icon = "ui/icons/team", icon_size = 54,
 			text = i18n.t("settings.login"), text_size = 28, on_click = function() e:open("account") end })
@@ -277,7 +286,7 @@ function M.build(e)
 		y = y - 96 - 60
 	end
 
-	-- the privacy policy: a page of the site, opened in a new tab (web only; elsewhere nothing happens)
+	-- the privacy policy: a page of the site, opened in a new tab (the Android app: in the phone's browser)
 	row_button(e, body, y - 52, "ui/icons/lock", i18n.t("account.privacy_link"), function() account.open_privacy() end, "privacy")
 	y = y - 94
 

@@ -191,6 +191,23 @@ describe("platform.open_url", function()
 		assert_false(touched)
 	end)
 
+	it("opens the page of the live site in the phone's browser in the Android app", function()
+		local saved_sys = rawget(_G, "sys")
+		local opened = {}
+		rawset(_G, "sys", { open_url = function(u) opened[#opened + 1] = u; return true end, exit = function() end })
+		local restore = platform.stub({ system = function() return "Android" end, is_html5 = function() return false end })
+		local ok, err = pcall(function()
+			assert_true(platform.open_url("privacy.html"))
+			assert_false(platform.open_url("../secret"))
+			assert_true(platform.can_quit())
+		end)
+		restore()
+		rawset(_G, "sys", saved_sys)
+		if not ok then error(err, 0) end
+		assert_same(opened, { "https://shakhzodmir.github.io/game/privacy.html" })
+		assert_false(platform.can_quit(), "the desktop build never closes itself")
+	end)
+
 	it("takes only a plain relative path", function()
 		local calls = 0
 		with_html5(function() calls = calls + 1; return "1" end, function()

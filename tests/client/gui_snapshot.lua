@@ -19,7 +19,8 @@
 --   shop_boosters / shop_coins / shop_coins_debug (a debug build: test purchases and the video gift)
 --   shop_boosters_new / shop_boosters_mid / shop_boosters_late   the boosters shelf of a new player, of level 14, of level 22
 --   shop_boosters_wins_<n>   the shelf after n won levels (shop_boosters_wins_8: the drumstick open, the Riff the one lock)
---   settings / confirm (the reset question)
+--   settings / confirm (the reset question) / quit (Android: Back on the town)
+--   settings_web  the settings of the web build (accounts offered: the sign-in button); settings alone is the Android app
 --   jukebox         one finished district: the genre tabs, its theme and songs, nothing picked
 --   jukebox_pick    a finished district, a song of the next genre picked (now playing, the way home lit)
 --   jukebox_locked  the tab of a genre that is not open yet: dark silhouettes and what opens it
@@ -160,6 +161,16 @@ end
 function S.shop_coins() popup(main, "shop", { tab = "coins" }) end
 function S.shop_coins_debug() popup(main, "shop", { tab = "coins" }) end -- a debug build: test purchases, the video gift
 function S.settings() popup(main, "settings") end
+function S.settings_web()
+	require("client.services.auth").set_provider(require("client.services.auth_mock").new())
+	popup(main, "settings")
+end
+function S.quit() -- the Android app: Back on the town
+	require("client.platform").stub({ system = function() return "Android" end })
+	E.input(hash("back"), { pressed = true, released = false })
+	E.input(hash("back"), { pressed = false, released = true })
+	E.step(20)
+end
 function S.confirm()
 	popup(main, "confirm", {
 		title = { key = "settings.reset_title" }, text = { key = "settings.reset_text" },

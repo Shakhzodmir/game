@@ -9,6 +9,7 @@
 --
 --   local auth = require("client.services.auth")
 --   auth.available()                          -- a provider with a configured project is in use
+--   auth.offered()                            -- this build has accounts at all (false: the Android app, no provider)
 --   auth.restore(function(ok, reason, user) end)           -- a session from an earlier run
 --   auth.sign_in_google(cb)                   auth.password_form("login" | "register", labels, cb)
 --   auth.link_google(cb)                      auth.link_email_form(labels, cb)
@@ -92,6 +93,9 @@ end
 
 function M.provider() return state.provider end
 function M.available() return state.provider.available() == true end
+-- Accounts are part of this build (the web build: its provider may still be asking the page). False only with no provider
+-- at all, as in the Android app: then the game does not offer a sign-in it cannot do.
+function M.offered() return state.provider ~= UNAVAILABLE end
 function M.user() return state.user end
 function M.busy() return state.busy end
 

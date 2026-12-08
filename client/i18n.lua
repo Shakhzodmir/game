@@ -713,6 +713,11 @@ local S = {
 	["town.hard"] = { en = "Hard", ru = "Сложный" },
 	["town.super_hard"] = { en = "Super Hard", ru = "Суперсложный" },
 	["town.all_done"] = { en = "More levels coming soon!", ru = "Скоро новые уровни!" },
+	-- Android: Back on the town (no window open) asks before the app closes
+	["town.quit_title"] = { en = "Quit the game?", ru = "Выйти из игры?" },
+	["town.quit_text"] = { en = "Your progress is saved.", ru = "Прогресс сохранён." },
+	["town.quit_yes"] = { en = "Quit", ru = "Выйти" },
+	["town.quit_no"] = { en = "Stay", ru = "Остаться" },
 	-- the web build downloads the pictures of a district when the player gets there (client/packs.lua)
 	["town.room_loading"] = { en = "Loading the district… {pct}%", ru = "Загружаем район… {pct}%" },
 	["town.room_offline"] = { en = "No connection: pictures will come later", ru = "Нет связи: картинки появятся позже" },

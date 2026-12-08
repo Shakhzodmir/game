@@ -108,11 +108,11 @@ function M.reset_password(done)
 	end)
 end
 
--- Opens the privacy page (it sits next to the game's index.html). Only the web build has one; elsewhere nothing
--- happens. A browser that blocks the new tab gets a toast.
+-- Opens the privacy page (it sits next to the game's index.html). The Android app opens the page of the live site
+-- in the phone's browser (platform.open_url); the desktop build has none. A browser that blocks the new tab gets a toast.
 M.PRIVACY_PAGE = "privacy.html"
 function M.open_privacy()
-	if not platform.is_html5() then return false end
+	if not platform.is_html5() then return platform.open_url(M.PRIVACY_PAGE) end
 	local ok = platform.open_url(M.PRIVACY_PAGE)
 	if not ok then app.toast_key("account.privacy_blocked", nil, { color = "pink", duration = 4 }) end
 	return ok
