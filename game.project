@@ -86,6 +86,7 @@ heap_size = 256
 [android]
 package = com.glow.encoretown
 immersive_mode = 1
+minimum_sdk_version = 24
 app_icon_36x36 = /android/icons/icon_36.png
 app_icon_48x48 = /android/icons/icon_48.png
 app_icon_72x72 = /android/icons/icon_72.png
