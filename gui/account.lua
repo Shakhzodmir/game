@@ -73,6 +73,16 @@ local function confirm_delete(e)
 	})
 end
 
+-- The ways to sign in that the provider has: Google always, the ID and password buttons only where the provider can do
+-- them (the web build; the Android app signs in with Google alone: auth.has_method).
+local function sign_in_buttons(items, done)
+	button(items, "google", i18n.t("account.google"), "green", function() account.sign_in_google(done) end)
+	if auth.has_method("password") then
+		button(items, "id_login", i18n.t("account.id_login"), "blue", function() account.sign_in_id("login", done) end)
+		button(items, "create", i18n.t("account.create"), "blue", function() account.sign_in_id("register", done) end)
+	end
+end
+
 local function build_items(e, choice)
 	local items = {}
 	local available = auth.available()
@@ -89,11 +99,7 @@ local function build_items(e, choice)
 	end
 	if choice then
 		text_block(items, { key = available and "account.choice_text" or "account.unavailable" }, 28)
-		if available then
-			button(items, "google", i18n.t("account.google"), "green", function() account.sign_in_google(done) end)
-			button(items, "id_login", i18n.t("account.id_login"), "blue", function() account.sign_in_id("login", done) end)
-			button(items, "create", i18n.t("account.create"), "blue", function() account.sign_in_id("register", done) end)
-		end
+		if available then sign_in_buttons(items, done) end
 		text_block(items, { key = "account.guest_note" }, 24, "text_soft")
 		if available then
 			text_block(items, { key = "account.privacy" }, 22, "text_soft")
@@ -108,9 +114,7 @@ local function build_items(e, choice)
 	if not user then
 		text_block(items, { key = "account.as_guest" }, 28)
 		if available then
-			button(items, "google", i18n.t("account.google"), "green", function() account.sign_in_google(done) end)
-			button(items, "id_login", i18n.t("account.id_login"), "blue", function() account.sign_in_id("login", done) end)
-			button(items, "create", i18n.t("account.create"), "blue", function() account.sign_in_id("register", done) end)
+			sign_in_buttons(items, done)
 		else
 			text_block(items, { key = "account.unavailable" }, 26, "text_soft")
 		end

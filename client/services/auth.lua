@@ -3,13 +3,16 @@
 --   * the default one: "unavailable" (no configuration; the game is a guest game and says so honestly);
 --   * client/services/auth_mock.lua: an in-memory server for tests (sign-in, accounts, per-account cloud save);
 --   * client/services/auth_web.lua: the browser bridge to web/glow_auth.js (Firebase Auth + Firestore), used when
---     web/auth_config.js holds the public project identifiers.
+--     web/auth_config.js holds the public project identifiers;
+--   * client/services/auth_android.lua: the Android app (Google sign-in through the native extension glow_signin, Firebase
+--     over REST), used when the extension is part of the build. It offers Google only (provider.methods).
 -- Passwords never pass through Lua: the web provider shows the browser's own form (an <input type=password>)
 -- and gives the password straight to the provider's SDK. The game stores no password and no token.
 --
 --   local auth = require("client.services.auth")
 --   auth.available()                          -- a provider with a configured project is in use
 --   auth.offered()                            -- this build has accounts at all (false: the Android app, no provider)
+--   auth.has_method("google" | "password")    -- the provider can sign in this way (ID and password: the web only)
 --   auth.restore(function(ok, reason, user) end)           -- a session from an earlier run
 --   auth.sign_in_google(cb)                   auth.password_form("login" | "register", labels, cb)
 --   auth.link_google(cb)                      auth.link_email_form(labels, cb)
@@ -23,7 +26,7 @@
 --   unavailable, busy, offline, timeout, cancelled, popup_closed, popup_timeout, home_app, popup_blocked, inapp_browser,
 --   browser_unsupported, bad_credentials, id_taken, email_in_use,
 --   weak_password, bad_id, bad_email, need_recent_login, already_linked, too_many, not_enabled, bad_domain,
---   denied, no_user, error.
+--   denied, no_user, no_credential (the Android phone has no Google account), error.
 -- user = {uid, kind = "google" | "password", id (login id of an ID account), email, email_verified,
 --         google_linked, pending_email, name}
 -- Bus: "auth_changed" {signed_in, uid} after the signed-in user changed.
@@ -96,6 +99,11 @@ function M.available() return state.provider.available() == true end
 -- Accounts are part of this build (the web build: its provider may still be asking the page). False only with no provider
 -- at all, as in the Android app: then the game does not offer a sign-in it cannot do.
 function M.offered() return state.provider ~= UNAVAILABLE end
+-- The ways to sign in that the provider has: {google = true, password = true}. A provider that says nothing has all of them
+-- (the web provider and the mock); the Android provider has Google only, so the windows hide the ID and password buttons.
+local ALL_METHODS = { google = true, password = true }
+function M.methods() return state.provider.methods or ALL_METHODS end
+function M.has_method(name) return M.methods()[name] == true end
 function M.user() return state.user end
 function M.busy() return state.busy end
 

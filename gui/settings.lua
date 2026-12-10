@@ -278,8 +278,15 @@ function M.build(e)
 			width = CARD_W - 40, height = 56 })
 		y = y - 70
 	else
+		-- where Google is the only way in (the Android app) there is nothing to choose: the button goes straight to Google's
+		-- account chooser and says so; the settings show the account row once the sign-in is done
+		local google_only = not auth.has_method("password")
 		s:button({ parent = body, x = 0, y = y - 48, w = CARD_W, h = 96, style = "green", icon = "ui/icons/team", icon_size = 54,
-			text = i18n.t("settings.login"), text_size = 28, on_click = function() e:open("account") end })
+			text = google_only and i18n.t("account.google") or i18n.t("settings.login"), text_size = 28,
+			on_click = function()
+				if not google_only then return e:open("account") end
+				account.sign_in_google(function(ok) if ok then e:rebuild() end end)
+			end })
 		e:target("account", 0, y - 48)
 		s:text(body, i18n.t("settings.guest_note"), 0, y - 96 - 32, { font = "small", size = 22, color = "text_soft",
 			width = CARD_W - 40, height = 56 })

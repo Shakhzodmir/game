@@ -438,7 +438,13 @@ function init(self)
 	ads.init({ debug = debug })
 	-- accounts and the cloud save (WP-10): the browser provider answers "available" only when web/auth_config.js
 	-- is filled in; without it the game is a guest game and the UI says sign-in is not available yet
-	if platform.is_html5() then auth.set_provider(require("client.services.auth_web").new()) end
+	if platform.is_html5() then
+		auth.set_provider(require("client.services.auth_web").new())
+	elseif platform.system() == "Android" and rawget(_G, "glow_signin") then
+		-- the Android app: Google sign-in through the native extension (native/glow_signin) and the same Firebase project;
+		-- a build without the extension (a desktop run) stays a guest game
+		auth.set_provider(require("client.services.auth_android").new())
+	end
 	cloud.init({ app = app, auth = auth, binding = save_io.account_backend() })
 	cloud.start()
 	-- the pictures of the player's district start coming during the splash
@@ -492,7 +498,7 @@ end
 function update(self, dt)
 	self.tick = self.tick + dt
 	self.auth_tick = (self.auth_tick or 0) + dt
-	if self.auth_tick >= 0.25 then -- the browser bridge answers by polling
+	if self.auth_tick >= (auth.provider().tick_interval or 0.25) then -- the browser bridge answers by polling; the Android provider starts its calls here
 		self.auth_tick = 0
 		auth.tick(app.now())
 	end

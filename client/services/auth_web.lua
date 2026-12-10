@@ -62,7 +62,7 @@ function M.new(opts)
 		return nil
 	end
 	local now = opts.now or platform.now
-	local p = { name = "web", pending = {}, count = 0, next_id = 1, configured = nil }
+	local p = { name = "web", pending = {}, count = 0, next_id = 1, configured = nil, methods = { google = true, password = true } }
 
 	function p.available()
 		if p.configured == nil then
