@@ -21,6 +21,8 @@
 --   shop_boosters_wins_<n>   the shelf after n won levels (shop_boosters_wins_8: the drumstick open, the Riff the one lock)
 --   settings / confirm (the reset question) / quit (Android: Back on the town)
 --   settings_web  the settings of the web build (accounts offered: the sign-in button); settings alone is the Android app
+--   settings_android / settings_android_user / account_android / account_android_choice   the Android app with Google
+--                 sign-in (signed out, signed in, the account window, the first-launch window): Google is the only way in
 --   jukebox         one finished district: the genre tabs, its theme and songs, nothing picked
 --   jukebox_pick    a finished district, a song of the next genre picked (now playing, the way home lit)
 --   jukebox_locked  the tab of a genre that is not open yet: dark silhouettes and what opens it
@@ -164,6 +166,35 @@ function S.settings() popup(main, "settings") end
 function S.settings_web()
 	require("client.services.auth").set_provider(require("client.services.auth_mock").new())
 	popup(main, "settings")
+end
+-- the Android app with Google sign-in (client/services/auth_android.lua: Google is the only way in): a mock provider
+-- that says so, a guest or a signed-in player
+local function android_with_google(signed_in)
+	local m = require("client.services.auth_mock").new()
+	m.methods = { google = true }
+	local auth = require("client.services.auth")
+	auth.set_provider(m)
+	require("client.platform").stub({ system = function() return "Android" end })
+	if signed_in then
+		m.google_next = { sub = "g1", email = "anna@gmail.com", name = "Anna" }
+		auth.sign_in_google(function() end)
+	end
+end
+function S.settings_android() -- signed out: the green "Sign in with Google" button goes straight to Google
+	android_with_google(false)
+	popup(main, "settings")
+end
+function S.settings_android_user() -- signed in: the account row
+	android_with_google(true)
+	popup(main, "settings")
+end
+function S.account_android() -- the account window of a signed-in player: sign out, delete the account
+	android_with_google(true)
+	popup(main, "account")
+end
+function S.account_android_choice() -- the first-launch window: Google and "play as a guest", no ID and password
+	android_with_google(false)
+	popup(main, "account", { mode = "choice" })
 end
 function S.quit() -- the Android app: Back on the town
 	require("client.platform").stub({ system = function() return "Android" end })

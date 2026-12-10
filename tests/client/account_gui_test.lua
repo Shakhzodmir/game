@@ -64,6 +64,22 @@ local function with_account(opts, fn)
 	cloud.reset()
 end
 
+-- The Android app with its own provider (client/services/auth_android.lua): the mock says, like that provider, that Google is
+-- the only way in. Runs fn(c, mock, binding_file) as the Android app.
+local function with_android_account(opts, fn)
+	opts = opts or {}
+	local platform = require("client.platform")
+	local restore = platform.stub({ system = function() return "Android" end, is_html5 = function() return false end })
+	local inner = opts.setup
+	opts.setup = function(app, c, m)
+		m.methods = { google = true }
+		if inner then inner(app, c, m) end
+	end
+	local ok, err = pcall(with_account, opts, fn)
+	restore()
+	if not ok then error(err, 0) end
+end
+
 describe("account windows", function()
 	it("says sign-in is not available when there is no provider, and the player stays a guest", function()
 		with_account({ unavailable = true }, function(c)
@@ -791,6 +807,116 @@ describe("settings: the way in", function()
 			assert_true(has(c, "Account:"), G.dump(c.town))
 			assert_false(has(c, "Sign in or create account"))
 			assert_true(c.app.ui.popup_targets.account ~= nil)
+		end)
+	end)
+end)
+
+describe("the Android app: Google is the only way in", function()
+	it("shows a guest a green 'Sign in with Google' button that goes straight to Google's chooser", function()
+		with_android_account({ welcomed = true }, function(c, m)
+			open(c, "settings")
+			assert_true(has(c, "Sign in with Google"), G.dump(c.town))
+			assert_false(has(c, "Sign in or create account"))
+			assert_true(c.app.ui.popup_targets.account ~= nil, "the button is there")
+			m.google_next = { sub = "g1", email = "anna@gmail.com", name = "Anna" }
+			wtap(c, "account")
+			c.run(0.8)
+			assert_eq(c.app.ui.popup, "settings", "no window of choices in between")
+			local asked = false
+			for _, op in ipairs(m.calls) do asked = asked or op == "sign_in_google" end
+			assert_true(asked, "Google was asked at once")
+			assert_eq(auth.user().uid, "u001")
+			assert_true(has(c, "Account:"), "the settings show the account row now: " .. G.dump(c.town))
+			assert_false(has(c, "Sign in with Google"))
+		end)
+	end)
+
+	it("says nothing when the player closes the chooser, and the settings stay as they were", function()
+		with_android_account({ welcomed = true }, function(c, m)
+			open(c, "settings")
+			wtap(c, "account") -- the mock's chooser answers "cancelled" when nobody was picked
+			c.run(0.8)
+			assert_eq(auth.user(), nil)
+			assert_eq(c.app.overlay.toast, nil)
+			assert_true(has(c, "Sign in with Google"))
+		end)
+	end)
+
+	it("tells a phone without a Google account what to do", function()
+		with_android_account({ welcomed = true }, function(c, m)
+			open(c, "settings")
+			m.google_error = "no_credential"
+			wtap(c, "account")
+			c.run(0.8)
+			assert_true(toast_has(c, "No Google account on this phone"), tostring(c.app.overlay.toast))
+		end)
+	end)
+
+	it("offers Google and 'play as a guest' in the first-launch window, with no ID and password buttons", function()
+		with_android_account({ welcomed = false, setup = function(app) G.win(app, 4); built_first(app) end }, function(c, m)
+			c.run(3)
+			assert_eq(c.app.ui.popup, "account")
+			assert_true(c.app.ui.popup_targets.google ~= nil)
+			assert_true(c.app.ui.popup_targets.guest ~= nil)
+			assert_true(c.app.ui.popup_targets.id_login == nil and c.app.ui.popup_targets.create == nil, "no ID and password")
+			m.google_next = { sub = "g1", email = "anna@gmail.com", name = "Anna" }
+			wtap(c, "google")
+			c.run(0.6)
+			assert_eq(auth.user().uid, "u001")
+			assert_eq(m.puts, 1, "the progress goes to the account")
+			assert_eq(c.app.ui.popup, nil)
+		end)
+	end)
+
+	it("limits the account window of a guest to Google alone", function()
+		with_android_account({ welcomed = true }, function(c)
+			open(c, "account")
+			assert_true(c.app.ui.popup_targets.google ~= nil)
+			assert_true(c.app.ui.popup_targets.id_login == nil and c.app.ui.popup_targets.create == nil)
+		end)
+	end)
+
+	it("shows who is signed in with sign out and delete (Google Play wants deleting inside the app), nothing else", function()
+		with_android_account({ welcomed = true, setup = function(app) G.win(app, 2) end }, function(c, m)
+			m.google_next = { sub = "g1", email = "anna@gmail.com", name = "Anna" }
+			auth.sign_in_google(function() end)
+			c.run(1)
+			open(c, "settings")
+			assert_true(has(c, "Account:"), G.dump(c.town))
+			assert_false(has(c, "Sign in with Google"))
+			wtap(c, "account")
+			c.run(0.6)
+			assert_eq(c.app.ui.popup, "account")
+			assert_true(has(c, "Signed in: anna@gmail.com") and has(c, "Google account"), G.dump(c.town))
+			local t = c.app.ui.popup_targets
+			assert_true(t.sign_out ~= nil and t.delete ~= nil)
+			assert_true(t.google == nil and t.link_google == nil and t.id_login == nil and t.create == nil)
+			-- the deletion: an old sign-in is asked to repeat first, then it goes through; the progress stays on the phone
+			m.recent = false
+			wtap(c, "delete")
+			c.run(0.6)
+			wtap(c, "confirm")
+			c.run(0.8)
+			assert_true(toast_has(c, "sign in again first"), tostring(c.app.overlay.toast))
+			assert_true(auth.user() ~= nil)
+			open(c, "account")
+			m.recent = true
+			wtap(c, "delete")
+			c.run(0.6)
+			wtap(c, "confirm")
+			c.run(0.8)
+			assert_eq(auth.user(), nil)
+			assert_eq(next(m.docs), nil)
+			assert_eq(c.app.meta:level_to_play(), 3, "progress stays on the device")
+		end)
+	end)
+
+	it("keeps ID and password on the web: the same window with a provider that has every method", function()
+		with_account({ welcomed = true }, function(c)
+			assert_true(auth.has_method("password") and auth.has_method("google"))
+			open(c, "account")
+			assert_true(c.app.ui.popup_targets.google ~= nil and c.app.ui.popup_targets.id_login ~= nil
+				and c.app.ui.popup_targets.create ~= nil)
 		end)
 	end)
 end)
