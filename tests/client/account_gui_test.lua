@@ -842,13 +842,13 @@ describe("the Android app: Google is the only way in", function()
 		end)
 	end)
 
-	it("tells a phone without a Google account what to do", function()
+	it("says what to check when the chooser finds no Google account (a phone without one, or an app Google does not know)", function()
 		with_android_account({ welcomed = true }, function(c, m)
 			open(c, "settings")
 			m.google_error = "no_credential"
 			wtap(c, "account")
 			c.run(0.8)
-			assert_true(toast_has(c, "No Google account on this phone"), tostring(c.app.overlay.toast))
+			assert_true(toast_has(c, "Google found no account"), tostring(c.app.overlay.toast))
 		end)
 	end)
 

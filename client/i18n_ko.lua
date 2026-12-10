@@ -613,7 +613,7 @@ return {
 	["auth.err.bad_domain"] = "이 사이트에서는 아직 로그인을 설정하지 않았어요",
 	["auth.err.denied"] = "서버가 요청을 거부했어요",
 	["auth.err.no_user"] = "로그인되어 있지 않아요",
-	["auth.err.no_credential"] = "이 휴대전화에 Google 계정이 없어요. 휴대전화 설정에서 추가해 주세요",
+	["auth.err.no_credential"] = "로그인할 Google 계정을 찾지 못했어요. 휴대전화에 Google 계정이 추가되어 있는지 확인해 주세요",
 	["auth.err.error"] = "문제가 생겼어요. 나중에 다시 해 주세요",
 	["cloud.status.off"] = "로그인하지 않았어요",
 	["cloud.status.synced"] = "클라우드에 저장됨",

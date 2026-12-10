@@ -26,7 +26,7 @@
 --   unavailable, busy, offline, timeout, cancelled, popup_closed, popup_timeout, home_app, popup_blocked, inapp_browser,
 --   browser_unsupported, bad_credentials, id_taken, email_in_use,
 --   weak_password, bad_id, bad_email, need_recent_login, already_linked, too_many, not_enabled, bad_domain,
---   denied, no_user, no_credential (the Android phone has no Google account), error.
+--   denied, no_user, no_credential (the Android chooser offered no Google account), error.
 -- user = {uid, kind = "google" | "password", id (login id of an ID account), email, email_verified,
 --         google_linked, pending_email, name}
 -- Bus: "auth_changed" {signed_in, uid} after the signed-in user changed.

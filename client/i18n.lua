@@ -626,7 +626,7 @@ local S = {
 	["auth.err.bad_domain"] = { en = "Sign-in is not set up for this site yet", ru = "Вход для этого сайта ещё не настроен" },
 	["auth.err.denied"] = { en = "The server refused the request", ru = "Сервер отклонил запрос" },
 	["auth.err.no_user"] = { en = "You are not signed in", ru = "Вы не вошли в аккаунт" },
-	["auth.err.no_credential"] = { en = "No Google account on this phone. Add one in the phone's settings", ru = "На телефоне нет аккаунта Google. Добавьте его в настройках телефона" },
+	["auth.err.no_credential"] = { en = "Google found no account to sign in with. Check that a Google account is added on this phone", ru = "Google не нашёл аккаунт для входа. Проверьте, что на телефоне добавлен аккаунт Google" },
 	["auth.err.error"] = { en = "Something went wrong. Try again later", ru = "Что-то пошло не так. Попробуйте позже" },
 	["cloud.status.off"] = { en = "Not signed in", ru = "Вход не выполнен" },
 	["cloud.status.synced"] = { en = "Saved in the cloud", ru = "Сохранено в облаке" },

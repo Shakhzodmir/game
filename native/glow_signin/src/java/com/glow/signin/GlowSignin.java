@@ -84,7 +84,9 @@ public class GlowSignin {
 
                                 @Override
                                 public void onError(GetCredentialException e) {
-                                    Log.w(TAG, "sign-in failed: " + e.getClass().getSimpleName() + " (" + e.getType() + ")");
+                                    // the message of Google's error (for example "[28444] Developer console is not set up correctly")
+                                    // carries no token: it is what `adb logcat -s GlowSignin` shows when the setup is wrong
+                                    Log.w(TAG, "sign-in failed: " + e.getClass().getSimpleName() + " (" + e.getType() + "): " + e.getErrorMessage());
                                     answer(id, false, reasonOf(e));
                                 }
                             });
@@ -118,17 +120,24 @@ public class GlowSignin {
     }
 
     private static String reasonOf(GetCredentialException e) {
+        CharSequence raw = e.getErrorMessage();
+        String message = raw == null ? "" : raw.toString().toLowerCase(java.util.Locale.ROOT);
         if (e instanceof GetCredentialCancellationException) {
+            // Closing the chooser is "activity is cancelled by the user": silent in the game. A wrong setup (the app's package and
+            // signing key are not registered as an Android OAuth client of the project) can also arrive as a cancellation
+            // ("[16] Account reauth failed"): that one must not be silent.
+            if (message.contains("[16]") || message.contains("reauth")) {
+                return "error";
+            }
             return "cancelled";
         }
         if (e instanceof NoCredentialException) {
-            return "no_credential";
+            return "no_credential"; // no account offered: none on the phone, or the project does not know this app (28444)
         }
         if (e instanceof GetCredentialInterruptedException) {
             return "offline"; // "retry may succeed": the game says "no connection, try again later"
         }
-        CharSequence message = e.getErrorMessage();
-        if (message != null && message.toString().toLowerCase(java.util.Locale.ROOT).contains("network")) {
+        if (message.contains("network")) {
             return "offline";
         }
         return "error";

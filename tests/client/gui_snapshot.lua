@@ -176,8 +176,14 @@ local function android_with_google(signed_in)
 	auth.set_provider(m)
 	require("client.platform").stub({ system = function() return "Android" end })
 	if signed_in then
+		-- the cloud sync of a signed-in player (its status line says "Saved in the cloud")
+		local cloud = require("client.cloud")
+		cloud.init({ app = require("client.app"), auth = auth, seed = function() return 5 end,
+			binding = { read = function() end, write = function() return true end } })
 		m.google_next = { sub = "g1", email = "anna@gmail.com", name = "Anna" }
 		auth.sign_in_google(function() end)
+		cloud.on_signed_in()
+		E.step(60)
 	end
 end
 function S.settings_android() -- signed out: the green "Sign in with Google" button goes straight to Google
