@@ -1,0 +1,3 @@
+# The native code loads the extension's Java class and calls its methods by name through JNI.
+-keepattributes *Annotation*
+-keep,allowoptimization class com.glow.signin.** { *; }

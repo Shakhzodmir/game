@@ -1,0 +1,5 @@
+[project]
+dependencies#0 = https://github.com/defold/extension-iap/archive/refs/tags/8.4.1.zip
+
+[iap]
+auto_finish_transactions = 0

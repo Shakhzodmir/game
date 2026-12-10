@@ -23,3 +23,6 @@ assets/art_incoming/
 *.keystore.pass.txt
 *.jks
 /dist_android
+/dist-android
+# tools/build_android.sh keeps a copy of .defignore here while it runs
+/.defignore.build-backup

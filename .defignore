@@ -2,6 +2,8 @@
 /tests
 /docs
 /dist
+/dist-android
+/native
 /.github
 /assets/art_incoming
 /assets/art_ready

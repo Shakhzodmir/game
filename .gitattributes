@@ -2,3 +2,5 @@
 # (Agents working on this Windows PC committed whole files with CRLF three times in one day: a 5-line change became a
 # 5000-line diff and broke merges and blame.) The working tree on Windows still gets CRLF from core.autocrlf/core.eol.
 * text=auto
+# a shell script with CRLF line endings does not run: the Android build script is always checked out with LF
+tools/build_android.sh text eol=lf
