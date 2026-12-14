@@ -1,5 +1,32 @@
 # GLOW
 
+A bright musical match-3 game. Every match plays a note in the key of the district, and the stars you earn rebuild the town and switch on new layers of its soundtrack, all the way up to a street concert.
+
+**[Play the web build](https://shakhzodmir.github.io/game/)**
+
+<p align="center">
+  <img src="docs/media/client_board_cascade.png" width="23%" alt="A level: a cascade of matches" />
+  <img src="docs/media/client_town.png" width="23%" alt="The town map" />
+  <img src="docs/media/client_concert.png" width="23%" alt="A district concert" />
+  <img src="docs/media/client_jukebox.png" width="23%" alt="The jukebox with unlocked tracks" />
+</p>
+
+## What is inside
+
+- **Match-3 that makes music:** each match adds a note, so a good move sounds like a phrase.
+- **A town to restore:** stars from levels repair districts and unlock instrument layers of each track.
+- **100 levels** with boosters, chests, lives, gifts and a shop.
+- **Jukebox:** listen to the tracks you have opened.
+- **Web and Android:** one Defold project, portrait 720 x 1280, in several languages.
+
+## Built with
+
+Defold 1.13.1 and Lua. The game rules are plain Lua and are covered by tests that run on Lua 5.1 and LuaJIT; CI also builds the HTML5 version on every push. Art, sound and music are generated through code.
+
+Status: in development.
+
+## Development notes (in Russian)
+
 Яркая музыкальная игра «три в ряд» на Defold 1.13.1 (портрет, логический экран 720×1280). Каждое совпадение звучит нотой в тональности района, а звёзды за уровни восстанавливают город и включают новые слои трека. Кодовое имя — GLOW, рабочее название релиза — Encore Town / «Город на бис».
 
 Документы:
